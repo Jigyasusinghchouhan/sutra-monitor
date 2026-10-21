@@ -53,14 +53,14 @@ jobs:
       - name: Build image
         run: docker build -t Sutra-monitor-web:ci .
       - name: Image scan
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: Sutra-monitor-web:ci
           severity: CRITICAL,HIGH
           ignore-unfixed: true
           exit-code: "1"
       - name: Filesystem / config scan (Dockerfile, compose, workflows)
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: config
           severity: CRITICAL,HIGH
