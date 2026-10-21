@@ -1,0 +1,25 @@
+/* F03 "Down for …" — existing design tokens only. */
+.f03-downfor {
+  align-items: center;
+  color: var(--critical-text);
+  display: inline-flex;
+  font-family: var(--font-geist-mono), ui-monospace, monospace;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  gap: 5px;
+  max-width: 100%;
+  white-space: nowrap;
+}
+.f03-downfor::before {
+  background: var(--critical);
+  border-radius: 50%;
+  content: "";
+  flex-shrink: 0;
+  height: 6px;
+  width: 6px;
+}
+.f03-downfor--compact { font-size: 11px; font-weight: 500; gap: 4px; }
+.f03-downfor--compact::before { height: 5px; width: 5px; }
+/* On its own line under a status badge in table cells. */
+.f03-downfor--block { display: flex; margin-top: 3px; width: fit-content; }

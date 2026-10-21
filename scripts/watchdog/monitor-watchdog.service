@@ -1,0 +1,15 @@
+[Unit]
+Description=Monitor system watchdog (independent of the app)
+After=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=-/etc/monitor-watchdog.env
+ExecStart=/opt/monitor-watchdog/monitor-watchdog.sh
+User=root
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/monitor-watchdog
+StateDirectory=monitor-watchdog
+PrivateTmp=true
+ProtectHome=read-only

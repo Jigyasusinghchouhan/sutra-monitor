@@ -1,0 +1,36 @@
+# Dependencies
+node_modules/
+
+# Next.js build output
+.next/
+out/
+
+# Environment files — real secrets live here (DB creds, AWS keys, MONITOR_ENCRYPTION_KEY, webhook URLs)
+.env
+.env.local
+.env.*.local
+
+# Agent/worker build output
+apps/*/dist/
+
+# Logs
+*.log
+npm-debug.log*
+
+# OS/editor
+.DS_Store
+*.swp
+
+# flower-monitor: plaintext Flower creds in config.ini, python venv, runtime state
+apps/flower-monitor/config.ini
+apps/flower-monitor/.venv/
+apps/flower-monitor/logs/
+apps/flower-monitor/alert_state.json
+apps/flower-monitor/.*.lock
+apps/flower-monitor/dashboard.html
+apps/flower-monitor/__pycache__/
+# Build/runtime artifacts
+*.tsbuildinfo
+.claude/
+/logs/
+node_modules

@@ -1,0 +1,6 @@
+/* F08: the Topbar "TV view" link. Reuses .live-pill for the shape; neutral colours instead of the green "live" tint. */
+.live-pill.f08-tv-link { background: transparent; border-color: var(--border-strong); color: var(--text-secondary); text-decoration: none; }
+.live-pill.f08-tv-link:hover { color: var(--text-primary); background: var(--surface-hover); }
+.f08-tv-link-icon { width: 13px; height: 13px; flex-shrink: 0; }
+@media (max-width: 900px) { .f08-tv-link-label { display: none; } }
+@media (max-width: 560px) { .live-pill.f08-tv-link { display: none; } }

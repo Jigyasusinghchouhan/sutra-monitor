@@ -1,0 +1,51 @@
+/* F13 — empty & error states. Existing design tokens only (see :root in src/app/globals.css). */
+
+/* ---- EmptyState additions ---- */
+.empty-state .f13-state-desc { color: var(--text-faint); font-size: 12.5px; line-height: 1.5; max-width: 380px; }
+.empty-state .f13-state-action { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 4px; }
+.empty-state.f13-positive .icon-svg { background: var(--good-wash); color: var(--good-text); }
+.empty-state.f13-positive strong { color: var(--good-text); }
+.empty-state.f13-compact { padding: 24px 16px; }
+
+/* ---- ErrorState additions ---- */
+.error-state .f13-state-desc { color: var(--text-secondary); font-size: 12.5px; line-height: 1.5; max-width: 440px; }
+.error-state .f13-state-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+.f13-details { align-items: center; display: flex; flex-direction: column; gap: 6px; max-width: 100%; width: 100%; }
+.f13-details-toggle { color: var(--text-secondary); }
+.f13-details-body { align-items: flex-end; display: flex; flex-direction: column; gap: 4px; max-width: 640px; width: 100%; }
+.f13-details-pre {
+  background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--radius); color: var(--text-secondary);
+  font-size: 11px; line-height: 1.5; margin: 0; max-height: 220px; overflow: auto; padding: 10px 12px; text-align: left;
+  white-space: pre-wrap; width: 100%; word-break: break-word;
+}
+
+/* ---- "Agent not installed yet" ---- */
+.f13-agent { background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow-card); display: flex; flex-direction: column; gap: 14px; padding: 18px 20px; min-width: 0; }
+.f13-agent-head { align-items: flex-start; display: flex; gap: 12px; }
+.f13-agent-head .icon-svg { background: var(--info-wash); border-radius: 50%; box-sizing: content-box; color: var(--info-text); flex-shrink: 0; height: 20px; padding: 10px; width: 20px; }
+.f13-agent-head h2 { font-size: 15px; margin: 0 0 2px; }
+.f13-agent-head p { color: var(--text-secondary); font-size: 12.5px; line-height: 1.5; margin: 0; }
+.f13-agent-bar { align-items: center; display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; }
+.f13-agent-bar .f13-agent-label { color: var(--text-faint); font-size: 11.5px; font-weight: 600; }
+.f13-agent-cmd { max-width: 100%; overflow-x: auto; }
+.f13-agent-hint { color: var(--text-faint); font-size: 11px; margin: 0; }
+.f13-agent-token { background: var(--warning-wash); border: 1px solid var(--warning-border); border-radius: var(--radius); display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; }
+.f13-agent-token p { color: var(--warning-text); font-size: 12px; margin: 0; }
+.f13-agent-note { color: var(--text-faint); font-size: 12px; margin: 0; }
+.f13-agent-error { color: var(--critical-text); font-size: 12px; margin: 0; }
+
+/* ---- Offline banner (fixed, so its DOM position in the layout does not matter) ---- */
+.f13-offline {
+  align-items: center; border-radius: var(--radius); box-shadow: var(--shadow-md); display: flex; font-size: 12.5px; gap: 8px;
+  left: 50%; max-width: calc(100vw - 32px); padding: 9px 14px; position: fixed; top: calc(var(--topbar-h) + 10px);
+  transform: translateX(-50%); width: max-content; z-index: 150;
+}
+.f13-offline .icon-svg { flex-shrink: 0; height: 16px; width: 16px; }
+.f13-offline.is-offline { background: linear-gradient(var(--warning-wash), var(--warning-wash)), var(--surface-1); border: 1px solid var(--warning-border); color: var(--warning-text); }
+.f13-offline.is-online { background: linear-gradient(var(--good-wash), var(--good-wash)), var(--surface-1); border: 1px solid var(--good-border); color: var(--good-text); }
+.f13-offline strong { font-weight: 700; }
+
+@media (max-width: 640px) {
+  .f13-agent { padding: 14px; }
+  .f13-offline { width: calc(100vw - 32px); }
+}

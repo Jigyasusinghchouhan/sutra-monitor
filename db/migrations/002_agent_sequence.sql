@@ -1,0 +1,2 @@
+ALTER TABLE servers
+  ADD COLUMN IF NOT EXISTS last_agent_sequence BIGINT NOT NULL DEFAULT 0;

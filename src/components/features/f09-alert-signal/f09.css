@@ -1,0 +1,122 @@
+/* F09 — critical alert signal. Existing design tokens only (globals.css). */
+
+/* Full-screen red border flash. Never intercepts clicks. */
+.f09-flash {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483000;
+  pointer-events: none;
+  border: 6px solid var(--critical);
+  box-shadow: inset 0 0 48px var(--critical-border);
+  animation: f09-pulse 1s ease-in-out infinite;
+}
+@keyframes f09-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.2; }
+}
+
+/* Bottom-right dock: toast above, controls below. */
+.f09-dock {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 2147483001;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  max-width: calc(100vw - 32px);
+  pointer-events: none;
+}
+.f09-dock > * { pointer-events: auto; }
+
+.f09-toast {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 380px;
+  max-width: 100%;
+  padding: 12px 12px 14px;
+  overflow: hidden;
+  background: var(--surface-1);
+  color: var(--text-primary);
+  border: 1px solid var(--critical-border);
+  border-left: 4px solid var(--critical);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-lg);
+  animation: f09-toast-in 0.18s ease-out;
+}
+@keyframes f09-toast-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+.f09-toast-icon { flex: none; width: 18px; height: 18px; margin-top: 1px; color: var(--critical); }
+.f09-toast-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.f09-toast-kicker { font-size: 11px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--critical-text); }
+.f09-toast-title { font-size: 13.5px; font-weight: 600; color: var(--text-primary); text-decoration: none; overflow-wrap: anywhere; }
+.f09-toast-title:hover, .f09-toast-title:focus-visible { color: var(--accent); text-decoration: underline; }
+.f09-toast-detail { font-size: 12px; color: var(--text-secondary); overflow-wrap: anywhere; }
+.f09-toast-more { font-size: 12px; font-weight: 600; color: var(--accent); text-decoration: none; }
+.f09-toast-more:hover, .f09-toast-more:focus-visible { text-decoration: underline; }
+.f09-toast-close { flex: none; }
+/* 10 s countdown bar along the bottom edge. */
+.f09-toast-timer {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 3px;
+  width: 100%;
+  background: var(--critical-border);
+  transform-origin: left center;
+  animation: f09-countdown 10s linear forwards;
+}
+@keyframes f09-countdown {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
+}
+
+.f09-controls { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; }
+.f09-controls:empty { display: none; }
+.f09-controls .btn { box-shadow: var(--shadow-sm); }
+.f09-controls[data-mode="tv"] .btn-ghost { background: var(--surface-1); border: 1px solid var(--border); }
+
+/* "Click to enable sound" chip. */
+.f09-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--warning-text);
+  background: var(--surface-1);
+  border: 1px solid var(--warning-border);
+  border-radius: 999px;
+  box-shadow: var(--shadow-sm);
+  cursor: pointer;
+}
+.f09-chip:hover { background: var(--warning-wash); }
+.f09-chip:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+
+/* Profile settings card. */
+.f09-settings { margin-top: 16px; }
+.f09-settings-body { display: flex; flex-direction: column; gap: 14px; }
+.f09-settings-intro { margin: 0; font-size: 12.5px; color: var(--text-secondary); }
+.f09-setting-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.f09-setting-label { font-size: 13px; font-weight: 600; color: var(--text-primary); }
+.f09-setting-hint { font-size: 12px; color: var(--text-faint); }
+.f09-setting-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+@media (max-width: 480px) {
+  .f09-dock { right: 8px; bottom: 8px; max-width: calc(100vw - 16px); }
+  .f09-flash { border-width: 4px; }
+}
+
+/* Reduced motion: a static red border, no pulsing / sliding / countdown animation. */
+@media (prefers-reduced-motion: reduce) {
+  .f09-flash { animation: none; opacity: 1; }
+  .f09-toast { animation: none; }
+  .f09-toast-timer { display: none; }
+}

@@ -1,0 +1,11 @@
+[Unit]
+Description=Monitor database logical backup
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=ubuntu
+WorkingDirectory=/home/ubuntu/Sutra-Prod-Monitor
+ExecStart=/home/ubuntu/Sutra-Prod-Monitor/scripts/backup-db.sh
+Nice=10
+IOSchedulingClass=idle

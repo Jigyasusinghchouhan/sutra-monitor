@@ -1,0 +1,41 @@
+# ONE file, ONE command. Copy only this file to each server you want monitored (the image is pulled from Docker Hub):
+#
+#   MONITOR_URL=https://sutra.breezestay.in MONITOR_ENROLLMENT_TOKEN=<token> docker compose up -d
+#   (app-infra.sutra.breezestay.in stays a working alias until agents are re-pointed.)
+#   docker logs -f monitor-agent        # expect a heartbeat line within ~10 s
+#
+# It monitors EVERYTHING on the host: Docker containers, systemd services/timers and PM2 processes (every user's PM2),
+# including the dashboard's Restart / Logs buttons.
+#
+# Trust model: systemd and PM2 live on the HOST, so the container joins the host PID namespace and uses
+# `nsenter --target 1` (needs SYS_ADMIN + SYS_PTRACE). That makes it root-equivalent on this server — the same trade-off as
+# node_exporter/netdata/Portainer's agent. Only run it on servers you intend to fully manage from the dashboard.
+# To monitor Docker only (no systemd/PM2), delete `pid`, `cap_add` and MONITOR_SYSTEMD_VIA_NSENTER below.
+#
+# The enrollment token is single-use and only needed for the first start. Re-creating a server in the dashboard gives it
+# a new token and invalidates the saved credential: run `docker compose down -v` first, then the command above.
+
+services:
+  monitor-agent:
+    image: ${MONITOR_AGENT_IMAGE:-jigyasuchouhan/monitor-agent:latest}
+    container_name: monitor-agent
+    restart: unless-stopped
+    pid: host
+    cap_add:
+      - SYS_PTRACE
+      - SYS_ADMIN
+    # Without this, Ubuntu's default AppArmor profile blocks nsenter into the host ("reassociate to namespaces failed").
+    security_opt:
+      - apparmor=unconfined
+    environment:
+      MONITOR_URL: ${MONITOR_URL:?Set MONITOR_URL to the monitoring dashboard's URL}
+      MONITOR_ENROLLMENT_TOKEN: ${MONITOR_ENROLLMENT_TOKEN:-}
+      MONITOR_HEARTBEAT_INTERVAL_MS: ${MONITOR_HEARTBEAT_INTERVAL_MS:-10000}
+      MONITOR_SYSTEMD_VIA_NSENTER: "true"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /:/hostfs:ro
+      - monitor-agent-data:/var/lib/monitor-agent
+
+volumes:
+  monitor-agent-data:

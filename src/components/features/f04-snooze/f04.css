@@ -1,0 +1,24 @@
+/* F04 snooze — existing design tokens only (globals.css). */
+.f04-row { align-items: center; display: inline-flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+.f04-trigger[aria-expanded="true"] { background: var(--surface-hover); }
+.f04-trigger .icon-svg { height: 14px; width: 14px; }
+
+.f04-badge { align-items: center; background: var(--info-wash); border: 1px solid var(--info-border); border-radius: 6px; color: var(--info-text);
+  display: inline-flex; font-size: 11px; font-weight: 600; gap: 4px; line-height: 1.4; padding: 2px 7px; white-space: nowrap; }
+.f04-badge .icon-svg { height: 12px; width: 12px; }
+
+/* The menu itself is the shadcn DropdownMenu (src/components/ui/dropdown-menu.tsx), already on the Sutra tokens. */
+
+.f04-error { color: var(--critical-text); font-size: 11px; }
+
+/* Table action cells: let the snooze badge/menu wrap onto its own line instead of widening the Actions column
+   (the global .cell-actions is nowrap, which pushed the table into horizontal scroll on desktop). */
+.cell-actions:has(> .f04-row) { flex-wrap: wrap; }
+.cell-actions > .f04-row { flex-basis: 100%; flex-wrap: wrap; }
+
+/* Incidents page cards (tablet/desktop): the snooze badge + menu made the right-hand action column so wide that the
+   card wrapped and the actions dropped under the text. Cap the column so the snooze controls wrap onto their own line. */
+@media (min-width: 641px) {
+  .inc-card-actions:has(.f04-row) { max-width: 300px; }
+  .inc-card-actions > div:has(> .f04-row) { justify-content: flex-end; }
+}

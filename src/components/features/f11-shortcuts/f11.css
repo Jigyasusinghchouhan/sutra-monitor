@@ -1,0 +1,15 @@
+/* F11 — keyboard shortcuts dialog. Existing design tokens only. */
+.f11-desc { color: var(--text-faint); font-size: 12px; margin: 4px 0 0; }
+.f11-body { display: flex; flex-direction: column; gap: 16px; }
+.f11-group-label { color: var(--text-faint); font-size: 10.5px; font-weight: 700; letter-spacing: .06em; margin: 0 0 6px; text-transform: uppercase; }
+.f11-list { display: grid; grid-template-columns: 1fr; gap: 2px; margin: 0; }
+.f11-row { align-items: center; border-radius: var(--radius); display: flex; gap: 12px; justify-content: space-between; padding: 6px 8px; }
+.f11-row:hover { background: var(--surface-hover); }
+.f11-label { color: var(--text-secondary); font-size: 13px; margin: 0; min-width: 0; }
+.f11-keys { align-items: center; display: flex; flex-shrink: 0; margin: 0; }
+.f11-kbd { color: var(--text-primary); font-size: 11px; min-width: 20px; text-align: center; }
+.f11-sep { color: var(--text-faint); font-size: 11px; }
+
+@media (min-width: 640px) {
+  .f11-list { grid-template-columns: 1fr 1fr; column-gap: 12px; }
+}

@@ -1,0 +1,20 @@
+.wcs { --c-good: #16a34a; --c-crit: #dc2626; --c-unk: #64748b; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1em; }
+.wcs-tv { height: 100%; font-size: 1.15em; }
+.wcs-card { --tone: var(--c-unk); display: flex; flex-direction: column; gap: .5em; min-width: 0; min-height: 0; padding: 1em 1.2em; border: 1px solid color-mix(in srgb, var(--tone) 40%, transparent); border-top: .3em solid var(--tone); border-radius: .8em; background: color-mix(in srgb, var(--tone) 6%, var(--f08-panel, var(--surface-1, #fff))); overflow: hidden; }
+.wcs-good { --tone: var(--c-good); } .wcs-critical { --tone: var(--c-crit); } .wcs-unknown { --tone: var(--c-unk); }
+.wcs-card header { display: flex; justify-content: space-between; align-items: baseline; gap: .5em; }
+.wcs-card h3 { margin: 0; font-size: 1.1em; } .wcs-card h3 a { color: inherit; text-decoration: none; }
+.wcs-big { font-size: 1.9em; font-weight: 800; color: var(--tone); line-height: 1.1; }
+.wcs-sub { margin: 0; opacity: .75; font-size: .92em; }
+.wcs-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .35em; overflow: hidden; }
+.wcs-list li { display: flex; align-items: center; gap: .6em; padding: .4em .6em; border-radius: .4em; border-left: .28em solid var(--c-crit); background: rgba(127,127,127,.08); min-width: 0; }
+.wcs-list li.ok { border-left-color: var(--c-good); } .wcs-list li.quiet { opacity: .6; } .wcs-list li.wcs-more { border-left-color: transparent; opacity: .7; }
+.wcs-list li i { display: none; }
+.wcs-list b { flex: 0 1 auto; max-width: 40%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wcs-host { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: .65; font-size: .85em; }
+.wcs-list em { font-style: normal; font-weight: 700; color: var(--c-crit); white-space: nowrap; } .wcs-list li.ok em { color: var(--c-good); }
+.wcs-time { opacity: .75; font-weight: 700; white-space: nowrap; }
+@media (max-width: 800px) { .wcs { grid-template-columns: 1fr; } }
+.wcs-tv .wcs-card { padding: 1.2em 1.4em; gap: .8em; } .wcs-tv .wcs-big { font-size: 2.6em; } .wcs-tv .wcs-sub { font-size: 1.05em; }
+.wcs-tv .wcs-list { gap: .6em; } .wcs-tv .wcs-list li { padding: .9em 1.1em; font-size: 1.35em; }
+.wcs-single { grid-template-columns: 1fr; }
