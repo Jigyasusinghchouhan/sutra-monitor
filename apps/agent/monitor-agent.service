@@ -1,0 +1,58 @@
+# /etc/systemd/system/monitor-agent.service
+# Hardened unit. The agent legitimately needs root-level reach to systemd and the Docker socket (it can
+# restart units/containers on request), so the goal is to remove EVERYTHING ELSE: no new privileges, a
+# read-only filesystem except its own state dir, no kernel/namespace/clock tinkering, bounded resources.
+[Unit]
+Description=Sutra monitoring agent
+After=network-online.target docker.service
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+EnvironmentFile=/etc/monitor-agent/monitor-agent.env
+ExecStart=/opt/monitor-agent/bin/node /opt/monitor-agent/dist/index.js
+Environment=DOCKER_CONFIG=/var/lib/monitor-agent/.docker
+Restart=always
+RestartSec=5
+User=root
+
+# Privilege / filesystem
+NoNewPrivileges=true
+# Only what PM2 monitoring needs: switch to a PM2 owner (runuser) and read their home directory. Everything else is dropped.
+CapabilityBoundingSet=CAP_SETUID CAP_SETGID CAP_DAC_READ_SEARCH CAP_AUDIT_WRITE
+AmbientCapabilities=
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/monitor-agent
+StateDirectory=monitor-agent
+StateDirectoryMode=0700
+UMask=0077
+# PM2 keeps its state in each user's ~/.pm2 and writes there even for `pm2 jlist`, so /home must stay reachable.
+ProtectHome=no
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+
+# Attack surface
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+# (MemoryDenyWriteExecute is deliberately NOT set: V8's JIT needs writable+executable pages.)
+
+# Resource limits: a misbehaving agent must not starve the host it is monitoring
+MemoryMax=512M
+TasksMax=256
+CPUQuota=50%
+LimitNOFILE=4096
+
+[Install]
+WantedBy=multi-user.target

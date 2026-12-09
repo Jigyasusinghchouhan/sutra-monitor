@@ -1,0 +1,38 @@
+/* F10 saved views — existing design tokens only (globals.css). */
+
+/* Toolbar control: sits with the other .dt-filter controls. */
+.f10-views { flex-wrap: nowrap; }
+.f10-views .select { min-width: 130px; }
+.f10-manage { white-space: nowrap; }
+
+/* Dialog */
+.f10-banner { margin-bottom: 0; }
+.f10-heading { color: var(--text-primary); font-size: 13px; font-weight: 700; margin: 0; }
+.f10-summary { color: var(--text-faint); font-size: 12px; margin: 0; overflow-wrap: anywhere; }
+.f10-save, .f10-section { display: flex; flex-direction: column; gap: 10px; }
+.f10-section { border-top: 1px solid var(--border); padding-top: 14px; }
+.f10-save-row { align-items: center; display: flex; flex-wrap: wrap; gap: 10px; justify-content: space-between; }
+.f10-switch { align-items: center; color: var(--text-secondary); display: inline-flex; font-size: 12.5px; gap: 8px; }
+
+.f10-list { display: flex; flex-direction: column; gap: 6px; list-style: none; margin: 0; padding: 0; }
+.f10-row {
+  align-items: center; background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--radius);
+  display: flex; flex-wrap: wrap; gap: 8px 12px; justify-content: space-between; padding: 8px 10px;
+}
+.f10-row.is-active { background: var(--accent-wash); border-color: var(--accent-border); }
+.f10-row-main { display: flex; flex: 1 1 200px; flex-direction: column; gap: 2px; min-width: 0; }
+.f10-row-name { align-items: center; color: var(--text-primary); display: inline-flex; flex-wrap: wrap; font-size: 13px; font-weight: 600; gap: 6px; overflow-wrap: anywhere; }
+.f10-actions { display: flex; flex-wrap: wrap; gap: 4px; }
+.f10-danger { color: var(--critical-text); }
+
+.f10-chip {
+  background: var(--info-wash); border: 1px solid var(--info-border); border-radius: 999px; color: var(--info-text);
+  font-size: 10.5px; font-weight: 600; line-height: 1; padding: 3px 7px;
+}
+.f10-chip-active { background: var(--good-wash); border-color: var(--good-border); color: var(--good-text); }
+
+@media (max-width: 640px) {
+  .f10-views { flex: 1 1 100%; }
+  .f10-views .select { flex: 1 1 auto; max-width: none; min-width: 0; }
+  .f10-actions { width: 100%; }
+}

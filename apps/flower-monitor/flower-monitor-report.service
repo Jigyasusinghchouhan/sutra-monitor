@@ -1,0 +1,13 @@
+[Unit]
+Description=Flower Celery worker status report (full)
+After=network.target
+
+[Service]
+Type=oneshot
+User=ubuntu
+Group=ubuntu
+WorkingDirectory=/home/ubuntu/Sutra-Prod-Monitor/apps/flower-monitor
+ExecStart=/home/ubuntu/Sutra-Prod-Monitor/apps/flower-monitor/.venv/bin/python3 flower_monitor.py
+
+[Install]
+WantedBy=multi-user.target

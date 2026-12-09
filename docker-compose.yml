@@ -1,0 +1,99 @@
+services:
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: sutra-monitor-web:${IMAGE_TAG:-local}
+    restart: unless-stopped
+    stop_grace_period: 30s
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /app/.next/cache
+    mem_limit: 768m
+    cpus: 1.0
+    pids_limit: 256
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "5" }
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    # Real secrets (AWS keys, MONITOR_ENCRYPTION_KEY) live only in .env.local, which
+    # `docker compose` does NOT read for ${...} substitution below (only .env is,
+    # by default) — env_file loads it straight into the container so those values
+    # aren't silently shadowed by .env's dummy placeholders.
+    env_file:
+      - .env.local
+    environment:
+      DB_HOST: ${DB_HOST:?Set DB_HOST to the RDS host}
+      DB_PORT: ${DB_PORT:-5432}
+      DB_USERNAME: ${DB_USERNAME:?Set DB_USERNAME for RDS}
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD for RDS}
+      DB_DATABASE: ${DB_DATABASE:?Set DB_DATABASE for RDS}
+      DB_MAX_CONNECTION: ${DB_MAX_CONNECTION:-10}
+      NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL:-https://sutra.breezestay.in}
+      MONITOR_ENV_NAME: ${MONITOR_ENV_NAME:-unlabelled}
+      MONITOR_AWS_REGIONS: ${MONITOR_AWS_REGIONS:-af-south-1,ap-south-1}
+      FLOWER_MONITOR_DIR: /app/apps/flower-monitor
+    volumes:
+      # A host-side systemd timer (flower-monitor-alert.timer) keeps alert_state.json fresh every
+      # minute — this must be a live bind mount, not a build-time COPY, or the page would only
+      # ever show a stale snapshot from whenever the image was built.
+      - ./apps/flower-monitor:/app/apps/flower-monitor:ro
+    ports:
+      # Loopback only: nginx on the host is the sole public entry point (TLS, rate limits, headers).
+      - "127.0.0.1:3000:3000"
+  worker:
+    # Same image as web (built once by `docker compose build web`), run with a different command.
+    image: sutra-monitor-web:${IMAGE_TAG:-local}
+    command: ["node", "apps/worker/dist/index.js"]
+    restart: unless-stopped
+    stop_grace_period: 30s
+    # Never let a stuck worker linger: a failing healthcheck is surfaced by `docker ps`, and the worker
+    # itself exits (and is restarted here) on lock loss / hung cycles.
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp
+    mem_limit: 512m
+    cpus: 1.0
+    pids_limit: 256
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "5" }
+    healthcheck:
+      test: ["CMD", "node", "-e", "const s=require('fs').statSync('/tmp/worker-alive'); if (Date.now()-s.mtimeMs>60000) process.exit(1)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+    env_file:
+      - .env.local
+    environment:
+      DB_HOST: ${DB_HOST:?Set DB_HOST to the RDS host}
+      DB_PORT: ${DB_PORT:-5432}
+      DB_USERNAME: ${DB_USERNAME:?Set DB_USERNAME for RDS}
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD for RDS}
+      DB_DATABASE: ${DB_DATABASE:?Set DB_DATABASE for RDS}
+      DB_MAX_CONNECTION: ${WORKER_DB_MAX_CONNECTION:-8}
+      MONITOR_WORKER_INTERVAL_MS: ${MONITOR_WORKER_INTERVAL_MS:-5000}
+      MONITOR_AWS_REGIONS: ${MONITOR_AWS_REGIONS:-af-south-1,ap-south-1}
+      NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL:-https://sutra.breezestay.in}
+# The "monitor-agent" service previously here was removed (2026-10-06) — this host already runs
+# the native systemd agent (/opt/monitor-agent, monitor-agent.service), and both were enrolled as
+# the same server, racing on heartbeat sequence numbers. The native agent is the actively developed
+# one (restart commands, log fetching, full systemd/Docker access with no extra container
+# privileges needed) and stays. The portable Docker agent image (apps/agent/Dockerfile, published
+# as jigyasuchouhan/monitor-agent) is still the right way to onboard *other* servers — see
+# apps/agent/docker-compose.yml — just not this one, which already has the native agent.

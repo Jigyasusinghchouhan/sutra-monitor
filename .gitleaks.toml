@@ -1,0 +1,6 @@
+title = "monitor gitleaks config"
+[extend]
+useDefault = true
+[allowlist]
+description = "Public CA bundle and test fixtures are not secrets"
+paths = ['''certs/rds-global-bundle\.pem''', '''tests/.*''']

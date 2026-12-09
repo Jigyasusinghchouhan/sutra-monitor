@@ -1,0 +1,71 @@
+/* F05 — 24h uptime strip. Existing design tokens only (status colours from globals.css :root). */
+
+.f05-strip {
+  align-items: center;
+  display: inline-flex;
+  gap: 8px;
+  max-width: 100%;
+  min-width: 0;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.f05-bar {
+  display: inline-flex;
+  flex: 0 0 auto;
+  gap: 1px;
+  height: 10px;
+  width: 120px;
+}
+
+.f05-seg {
+  background: var(--unknown-wash);
+  border-radius: 1px;
+  flex: 1 1 0;
+  min-width: 0;
+  transition: opacity 0.12s ease;
+}
+.f05-seg[data-tone="good"] { background: var(--good); }
+.f05-seg[data-tone="warning"] { background: var(--warning); }
+.f05-seg[data-tone="critical"] { background: var(--critical); }
+.f05-bar:hover .f05-seg { opacity: 0.55; }
+.f05-bar:hover .f05-seg:hover { opacity: 1; }
+
+.f05-pct {
+  color: var(--text-faint);
+  flex: 0 0 auto;
+  font-size: 11.5px;
+  min-width: 40px;
+  text-align: right;
+}
+.f05-strip[data-tone="good"] .f05-pct { color: var(--good-text); }
+.f05-strip[data-tone="warning"] .f05-pct { color: var(--warning-text); }
+.f05-strip[data-tone="critical"] .f05-pct { color: var(--critical-text); }
+
+/* Inside the Configuration "Monitored components" name cell: a line under the name/sub-label. */
+.acc-name .f05-strip { align-self: flex-start; margin-top: 4px; }
+
+/* Phones: fixed small strip, % stays visible; never wider than its cell. */
+@media (max-width: 640px) {
+  .f05-strip { gap: 6px; }
+  .f05-bar { height: 8px; width: 72px; }
+  .f05-pct { font-size: 11px; min-width: 34px; }
+}
+
+/* ≥2400px: no extra bump — globals.css zooms the whole UI there (1.25–1.75×), so a feature-level size increase
+   double-scaled this next to the rest of the page. */
+
+@media (prefers-reduced-motion: reduce) {
+  .f05-seg { transition: none; }
+}
+
+/* Server dashboard tables: below 1800px there is no room for a separate "24h uptime" column (it pushed the Actions
+   column out of view at 1440), so the strip moves under the status inside the Status cell instead. */
+.f05-in-status { display: none; }
+@media (max-width: 1799px) {
+  .dt-table [data-col="f05-uptime"] { display: none; }
+  .f05-in-status { display: flex; margin-top: 4px; }
+  .f05-in-status .f05-strip { gap: 6px; }
+  .f05-in-status .f05-bar { width: 72px; }
+  .f05-in-status .f05-none { display: none; }
+}

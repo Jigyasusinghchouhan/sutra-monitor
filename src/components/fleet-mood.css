@@ -1,0 +1,33 @@
+/* Fleet mood: animation speeds up and reddens with severity. Everything stops for people who prefer reduced motion. */
+.fm { --fm: #16a34a; position: relative; display: flex; align-items: center; gap: 1.2em; padding: 1em 1.4em; border: 1px solid color-mix(in srgb, var(--fm) 35%, transparent); border-radius: 1em; background: linear-gradient(120deg, color-mix(in srgb, var(--fm) 12%, transparent), transparent 70%); overflow: hidden; }
+.fm-t-warning { --fm: #d97706; } .fm-t-critical { --fm: #dc2626; } .fm-t-unknown { --fm: #64748b; }
+.fm-stage { position: relative; flex-shrink: 0; width: 6em; height: 6em; display: grid; place-items: center; }
+.fm-compact .fm-stage { width: 3em; height: 3em; } .fm-compact { padding: 0.3em 0.8em; gap: 0.7em; }
+.fm-face { position: relative; z-index: 1; font-size: 4em; line-height: 1; display: inline-block; filter: drop-shadow(0 0.1em 0.2em rgba(0,0,0,.2)); animation: fm-bounce 1.6s ease-in-out infinite; }
+.fm-compact .fm-face { font-size: 2em; }
+.fm-ring { position: absolute; inset: 0; border-radius: 50%; border: 0.12em solid var(--fm); opacity: 0; animation: fm-ring 2.4s ease-out infinite; }
+.fm-ring-2 { animation-delay: 1.2s; }
+.fm-text { min-width: 0; }
+.fm-label { font-size: 1.5em; font-weight: 800; color: var(--fm); line-height: 1.15; }
+.fm-compact .fm-label { font-size: 1em; }
+.fm-detail { opacity: .75; margin-top: .15em; }
+.fm-reasons { display: flex; flex-wrap: wrap; gap: .4em; margin-top: .5em; }
+.fm-reasons span { padding: .1em .6em; border-radius: 999px; background: color-mix(in srgb, var(--fm) 14%, transparent); color: var(--fm); font-weight: 700; font-size: .85em; }
+.fm-spark { position: absolute; font-style: normal; font-size: 1.1em; animation: fm-twinkle 2s ease-in-out infinite; } .fm-spark.s1 { top: 0; left: 6%; } .fm-spark.s2 { top: 10%; right: 0; animation-delay: .7s; } .fm-spark.s3 { bottom: 6%; left: 0; animation-delay: 1.3s; }
+.fm-drop { position: absolute; font-style: normal; font-size: 1em; top: 18%; animation: fm-drop 1.4s ease-in infinite; } .fm-drop.d1 { left: 14%; } .fm-drop.d2 { right: 14%; animation-delay: .6s; }
+/* Calmer when fine/worried, frantic in a crisis. */
+.fm-fine .fm-face { animation: fm-sway 3s ease-in-out infinite; }
+.fm-worried .fm-face { animation: fm-wobble 1.4s ease-in-out infinite; }
+.fm-distressed .fm-face { animation: fm-shake .6s ease-in-out infinite; } .fm-distressed .fm-ring { animation-duration: 1.4s; }
+.fm-crisis .fm-face { animation: fm-shake .35s linear infinite; } .fm-crisis .fm-ring { animation-duration: 1s; }
+.fm-meltdown .fm-face { animation: fm-shake .22s linear infinite; } .fm-meltdown .fm-ring { animation-duration: .7s; } .fm-meltdown { animation: fm-alarm 1s ease-in-out infinite; }
+.fm-nodata .fm-face, .fm-unsure .fm-face { animation: fm-sway 4s ease-in-out infinite; } .fm-nodata .fm-ring, .fm-unsure .fm-ring { display: none; }
+@keyframes fm-bounce { 0%,100% { transform: translateY(0) scale(1); } 40% { transform: translateY(-.12em) scale(1.06); } 60% { transform: translateY(0) scale(.98); } }
+@keyframes fm-sway { 0%,100% { transform: rotate(-4deg); } 50% { transform: rotate(4deg); } }
+@keyframes fm-wobble { 0%,100% { transform: rotate(-7deg) translateY(0); } 50% { transform: rotate(7deg) translateY(-.04em); } }
+@keyframes fm-shake { 0%,100% { transform: translateX(0) rotate(0); } 25% { transform: translateX(-.05em) rotate(-5deg); } 75% { transform: translateX(.05em) rotate(5deg); } }
+@keyframes fm-ring { 0% { transform: scale(.55); opacity: .6; } 100% { transform: scale(1.25); opacity: 0; } }
+@keyframes fm-twinkle { 0%,100% { transform: scale(.4) rotate(0); opacity: 0; } 50% { transform: scale(1) rotate(25deg); opacity: 1; } }
+@keyframes fm-drop { 0% { transform: translateY(0); opacity: 0; } 20% { opacity: 1; } 100% { transform: translateY(2.4em); opacity: 0; } }
+@keyframes fm-alarm { 0%,100% { box-shadow: 0 0 0 0 rgba(220,38,38,0); } 50% { box-shadow: 0 0 1.5em .1em rgba(220,38,38,.55); } }
+@media (prefers-reduced-motion: reduce) { .fm *, .fm { animation: none !important; } }

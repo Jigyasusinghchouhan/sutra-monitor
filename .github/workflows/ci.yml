@@ -1,0 +1,67 @@
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16-alpine@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea
+        env: { POSTGRES_PASSWORD: test, POSTGRES_DB: monitor_test }
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgres://postgres:test@127.0.0.1:5432/monitor_test
+      DATABASE_SSL: disable
+      TEST_DATABASE_URL: postgres://postgres:test@127.0.0.1:5432/monitor_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - name: Apply migrations from scratch (proves the whole chain runs on an empty database)
+        run: node scripts/migrate.mjs && node scripts/migrate.mjs --status
+      - name: Online partition cutover script runs cleanly
+        run: node scripts/partition-check-results.mjs
+      - run: npm test
+      - run: npm run build
+      - run: npm run worker:build && npm run agent:build
+
+  security:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: Secret scan (full history)
+        uses: gitleaks/gitleaks-action@v2
+        env: { GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}" }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - name: Dependency audit (production deps; fail on high+)
+        run: npm audit --omit=dev --audit-level=high
+      - name: Build image
+        run: docker build -t Sutra-monitor-web:ci .
+      - name: Image scan
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: Sutra-monitor-web:ci
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "1"
+      - name: Filesystem / config scan (Dockerfile, compose, workflows)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: config
+          severity: CRITICAL,HIGH
+          exit-code: "1"

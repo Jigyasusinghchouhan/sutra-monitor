@@ -1,0 +1,108 @@
+/* F07 — server "Actions" menu. Existing design tokens only (globals.css); every class is f07-prefixed. */
+
+.f07-root { display: inline-flex; }
+.f07-trigger .f07-chevron { color: var(--text-faint); height: 13px; width: 13px; }
+.f07-trigger[aria-expanded="true"] { background: var(--surface-3); }
+
+/* ---------- Desktop dropdown (shadcn DropdownMenuContent: surface-1, strong border, portal, collision flip) ---------- */
+.f07-dropdown {
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+  max-height: min(70vh, 560px, var(--radix-dropdown-menu-content-available-height));
+  max-width: calc(100vw - 32px);
+  min-width: 270px;
+  padding: 6px;
+  width: auto;
+}
+
+/* ---------- Menu items (shared by the dropdown and the sheet list) ---------- */
+.f07-menu-list { display: flex; flex-direction: column; outline: 0; }
+.f07-group-label { color: var(--text-faint); font-size: 10px; font-weight: 700; letter-spacing: .1em; padding: 8px 10px 4px; text-transform: uppercase; }
+.f07-sep { background: var(--hairline); height: 1px; margin: 4px 6px; }
+.f07-item {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: 7px;
+  color: var(--text-secondary);
+  cursor: pointer;
+  display: flex;
+  font: inherit;
+  font-size: 13px;
+  gap: 10px;
+  min-height: 34px;
+  padding: 7px 10px;
+  text-align: left;
+  text-decoration: none;
+  width: 100%;
+}
+.f07-item .icon-svg { color: var(--text-faint); height: 15px; width: 15px; }
+.f07-item:hover, .f07-item:focus-visible, .f07-item:focus { background: var(--surface-3); color: var(--text-primary); outline: 0; }
+.f07-item:focus-visible { box-shadow: 0 0 0 2px var(--ring); }
+.f07-item:disabled, .f07-item[data-disabled] { cursor: default; opacity: .5; }
+.f07-item:disabled:hover { background: transparent; color: var(--text-secondary); }
+.f07-item-label { flex: 1 1 auto; min-width: 0; white-space: nowrap; }
+.f07-item-hint { color: var(--text-faint); font-size: 11px; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.f07-pill { background: var(--surface-3); border: 1px solid var(--border); border-radius: 999px; color: var(--text-faint); font-size: 10.5px; font-weight: 700; letter-spacing: .04em; padding: 1px 8px; }
+.f07-pill.is-on { background: var(--good-wash); border-color: var(--good-border); color: var(--good-text); }
+
+/* ---------- Phone bottom sheet ---------- */
+.f07-sheet {
+  animation: f07-sheet-up .2s ease;
+  background: var(--surface-1);
+  border-top: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  bottom: 0;
+  box-shadow: var(--shadow-lg);
+  display: flex;
+  flex-direction: column;
+  left: 0;
+  max-height: 85dvh;
+  outline: 0;
+  padding: 6px 12px calc(12px + env(safe-area-inset-bottom));
+  position: fixed;
+  right: 0;
+  z-index: 90;
+}
+@keyframes f07-sheet-up { from { transform: translateY(100%); } to { transform: none; } }
+.f07-sheet-grip { align-self: center; background: var(--border-strong); border-radius: 999px; height: 4px; margin: 4px 0 8px; width: 40px; }
+.f07-sheet-title { color: var(--text-primary); font-size: 14px; font-weight: 700; margin: 0 4px 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.f07-menu-list-sheet { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.f07-menu-list-sheet .f07-item { font-size: 14px; min-height: 44px; }
+.f07-sheet-foot { border-top: 1px solid var(--border); margin-top: 6px; padding-top: 10px; }
+.f07-sheet-cancel { min-height: 44px; width: 100%; }
+
+/* ---------- Component picker (extends the .cmdk palette look) ---------- */
+.f07-picker { display: flex; flex-direction: column; max-height: calc(100dvh - 12vh - 16px); }
+.f07-picker .cmdk-results { flex: 1 1 auto; min-height: 0; }
+.f07-picker-head { align-items: baseline; border-bottom: 1px solid var(--border); display: flex; gap: 10px; min-width: 0; padding: 12px 16px 10px; }
+.f07-picker-title { color: var(--text-primary); font-size: 14px; font-weight: 700; margin: 0; white-space: nowrap; }
+.f07-picker-server { color: var(--text-faint); font-size: 12px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.f07-picker-banner { margin: 8px 12px 0; }
+.f07-option { cursor: pointer; min-width: 0; }
+.f07-option.is-busy { cursor: progress; opacity: .7; }
+.f07-option-main { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; }
+.f07-option-label { color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.f07-option-sub { color: var(--text-faint); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.f07-option .path { flex-shrink: 0; margin-left: 4px; }
+.f07-picker-foot { border-top: 1px solid var(--border); color: var(--text-faint); display: flex; flex-wrap: wrap; font-size: 11px; gap: 14px; padding: 8px 16px; }
+.f07-picker-foot .kbd { margin-right: 3px; }
+
+/* ---------- Toast (uses the existing .toast-stack / .toast styles) ---------- */
+.f07-toast-stack { pointer-events: none; z-index: 320; }
+.f07-toast { align-items: flex-start; pointer-events: auto; }
+.f07-toast strong { flex: 1 1 auto; font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+.f07-toast.is-good { border-left: 3px solid var(--good); }
+.f07-toast.is-good > .icon-svg { color: var(--good-text); }
+.f07-toast.is-critical { border-left: 3px solid var(--critical); }
+.f07-toast.is-critical > .icon-svg { color: var(--critical-text); }
+.f07-toast-close { flex-shrink: 0; height: 22px; margin: -2px -4px 0 0; width: 22px; }
+
+@media (max-width: 640px) {
+  .f07-picker-foot { display: none; }
+  .f07-toast-stack { bottom: calc(16px + env(safe-area-inset-bottom)); left: 16px; right: 16px; width: auto; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .f07-sheet { animation: none; }
+}
