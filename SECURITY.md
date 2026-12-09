@@ -1,7 +1,7 @@
 # Security Policy
 
 ## Reporting a vulnerability
-Please **do not open a public issue**. Report privately using GitHub's "Report a vulnerability" button on the Security tab of this repository (private security advisory). Maintainers: before publishing the repository, enable *Private vulnerability reporting* in the repository settings and add a monitored security contact address here.
+Please **do not open a public issue**. Report privately using GitHub's "Report a vulnerability" button on the Security tab of this repository (private security advisory). Maintainers: before publishing the repository, enable *Private vulnerability reporting* in the repository settings and and rely on that channel for reports.
 
 Include: affected version/commit, steps to reproduce, impact, and any proof of concept. We aim to acknowledge within 3 business days and to ship a fix or mitigation for confirmed high-severity issues within 30 days, crediting reporters who want credit.
 

@@ -1,5 +1,5 @@
 blank_issues_enabled: false
 contact_links:
   - name: Security vulnerability
-    url: https://github.com/OWNER/REPO/security/advisories/new
-    about: Report vulnerabilities privately here, not in a public issue. (Replace OWNER/REPO when publishing.)
+    url: https://github.com/Jigyasusinghchouhan/sutra-monitor/security/advisories/new
+    about: Report vulnerabilities privately here, not in a public issue. (Replace Jigyasusinghchouhan/sutra-monitor when publishing.)
