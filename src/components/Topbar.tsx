@@ -14,7 +14,7 @@ import { DensityToggle } from "@/components/DensityToggle";
 
 const labelMap: Record<string, string> = {
   servers: "Servers", checks: "Checks", incidents: "Incidents", agents: "Agents", notifications: "Notifications",
-  configuration: "Configuration", profile: "User Profile", "celery-workers": "Celery Workers", aws: "AWS CloudWatch",
+  configuration: "Configuration", profile: "User Profile", aws: "AWS CloudWatch",
 };
 
 function segmentLabel(segment: string) {

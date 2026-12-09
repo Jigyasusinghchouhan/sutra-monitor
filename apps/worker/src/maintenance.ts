@@ -1,21 +1,12 @@
 import type { Pool } from "pg";
+import { effectiveRetention, RETENTION_DEFAULTS, type RetentionPolicy } from "./retention-config.js";
 
 // Background data lifecycle: partition upkeep, hourly rollups, retention. Everything here is
 // idempotent and safe to run from a single worker; every failure is logged AND raised as a visible
 // system alert by the caller, never swallowed.
 
-export const RETENTION = {
-  rawResultsDays: Number(process.env.RETENTION_RAW_RESULTS_DAYS ?? 3),
-  rollupDays: Number(process.env.RETENTION_ROLLUP_DAYS ?? 400),
-  resultKeysDays: 3,
-  ephemeralDays: 7,
-  notificationsDays: Number(process.env.RETENTION_NOTIFICATIONS_DAYS ?? 180),
-  resolvedIncidentsDays: Number(process.env.RETENTION_INCIDENTS_DAYS ?? 730),
-  auditLogDays: Math.max(400, Number(process.env.RETENTION_AUDIT_DAYS ?? 400)), // the DB trigger refuses earlier purges
-  loginAttemptsDays: Number(process.env.RETENTION_LOGIN_ATTEMPTS_DAYS ?? 30),
-  statusEventsDays: 7,
-  metricsDays: Number(process.env.RETENTION_METRICS_DAYS ?? 30),
-};
+export const RETENTION = RETENTION_DEFAULTS; // defaults; applyRetention overlays admin overrides from system_settings
+
 
 async function isPartitioned(pool: Pool): Promise<boolean> {
   const r = await pool.query("SELECT value FROM maintenance_state WHERE name = 'check_results_partitioned'");
@@ -96,12 +87,14 @@ async function batchedDelete(pool: Pool, table: string, where: string, params: u
 /** Drops whole raw-result partitions past retention (instant, no bloat); falls back to batched deletes pre-cutover. */
 export async function applyRetention(pool: Pool) {
   const out: Record<string, number> = {};
+  const stored = await pool.query("SELECT value FROM system_settings WHERE key = 'retention'");
+  const R: RetentionPolicy = effectiveRetention(stored.rows[0]?.value);
   if (await isPartitioned(pool)) {
     const parts = await pool.query(
       `SELECT c.relname FROM pg_inherits i JOIN pg_class c ON c.oid = i.inhrelid JOIN pg_class p ON p.oid = i.inhparent
        WHERE p.relname = 'check_results' AND c.relname ~ '_p[0-9]{8}$'`,
     );
-    const cutoff = new Date(Date.now() - RETENTION.rawResultsDays * 86400_000).toISOString().slice(0, 10).replace(/-/g, "");
+    const cutoff = new Date(Date.now() - R.rawResultsDays * 86400_000).toISOString().slice(0, 10).replace(/-/g, "");
     let dropped = 0;
     for (const { relname } of parts.rows as Array<{ relname: string }>) {
       const day = relname.slice(-8);
@@ -119,20 +112,20 @@ export async function applyRetention(pool: Pool) {
     }
     out.partitionsDropped = dropped;
     // Anything that fell into the DEFAULT partition (late/odd timestamps) is not covered by partition drops.
-    out.defaultPartitionRows = await batchedDelete(pool, "check_results_v2_default", `received_at < now() - interval '${RETENTION.rawResultsDays} days'`, []);
+    out.defaultPartitionRows = await batchedDelete(pool, "check_results_v2_default", `received_at < now() - interval '${R.rawResultsDays} days'`, []);
   } else {
-    out.checkResults = await batchedDelete(pool, "check_results", `received_at < now() - interval '${RETENTION.rawResultsDays} days'`, [], 5000, "id");
+    out.checkResults = await batchedDelete(pool, "check_results", `received_at < now() - interval '${R.rawResultsDays} days'`, [], 5000, "id");
   }
-  out.resultKeys = await batchedDelete(pool, "check_result_keys", `first_seen_at < now() - interval '${RETENTION.resultKeysDays} days'`, []);
-  out.rollups = await batchedDelete(pool, "check_result_hourly", `bucket < now() - interval '${RETENTION.rollupDays} days'`, []);
-  out.logRequests = await batchedDelete(pool, "log_requests", `requested_at < now() - interval '${RETENTION.ephemeralDays} days'`, []);
-  out.agentCommands = await batchedDelete(pool, "agent_commands", `requested_at < now() - interval '${RETENTION.ephemeralDays} days'`, []);
-  out.notificationsOld = await batchedDelete(pool, "notifications", `created_at < now() - interval '${RETENTION.notificationsDays} days' AND status IN ('sent','skipped','exhausted')`, []);
+  out.resultKeys = await batchedDelete(pool, "check_result_keys", `first_seen_at < now() - interval '${R.resultKeysDays} days'`, []);
+  out.rollups = await batchedDelete(pool, "check_result_hourly", `bucket < now() - interval '${R.rollupDays} days'`, []);
+  out.logRequests = await batchedDelete(pool, "log_requests", `requested_at < now() - interval '${R.ephemeralDays} days'`, []);
+  out.agentCommands = await batchedDelete(pool, "agent_commands", `requested_at < now() - interval '${R.ephemeralDays} days'`, []);
+  out.notificationsOld = await batchedDelete(pool, "notifications", `created_at < now() - interval '${R.notificationsDays} days' AND status IN ('sent','skipped','exhausted')`, []);
   out.sessions = await batchedDelete(pool, "admin_sessions", `expires_at < now() - interval '1 day'`, []);
-  out.loginAttempts = await batchedDelete(pool, "login_attempts", `attempted_at < now() - interval '${RETENTION.loginAttemptsDays} days'`, []);
-  out.resourceMetrics = await batchedDelete(pool, "server_resource_metrics", `recorded_at < now() - interval '${RETENTION.metricsDays} days'`, []);
-  out.auditLog = await batchedDelete(pool, "audit_log", `created_at < now() - interval '${RETENTION.auditLogDays} days'`, []);
-  out.statusEvents = await batchedDelete(pool, "status_events", `at < now() - interval '${RETENTION.statusEventsDays} days'`, [], 5000, "id");
+  out.loginAttempts = await batchedDelete(pool, "login_attempts", `attempted_at < now() - interval '${R.loginAttemptsDays} days'`, []);
+  out.resourceMetrics = await batchedDelete(pool, "server_resource_metrics", `recorded_at < now() - interval '${R.metricsDays} days'`, []);
+  out.auditLog = await batchedDelete(pool, "audit_log", `created_at < now() - interval '${R.auditLogDays} days'`, []);
+  out.statusEvents = await batchedDelete(pool, "status_events", `at < now() - interval '${R.statusEventsDays} days'`, [], 5000, "id");
   out.systemAlerts = await batchedDelete(pool, "system_alerts", `resolved_at IS NOT NULL AND resolved_at < now() - interval '30 days'`, []);
   return out;
 }

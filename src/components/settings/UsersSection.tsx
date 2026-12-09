@@ -78,6 +78,12 @@ export default function UsersSection() {
     if (response.ok) refresh(); else { const b = await response.json().catch(() => null); setError(b?.error ?? "Could not delete user."); }
   }
 
+  async function resetMfa(user: AdminUser) {
+    if (!window.confirm(`Reset two-factor authentication for ${user.email}? Their sessions will be signed out.`)) return;
+    const response = await fetch(`/api/admins/${user.id}/mfa`, { method: "DELETE" });
+    if (response.ok) refresh(); else { const b = await response.json().catch(() => null); setError(b?.error ?? "Could not reset two-factor authentication."); }
+  }
+
   async function submitReset(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!resetTarget) return;
@@ -122,6 +128,7 @@ export default function UsersSection() {
                   <TableCell>
                     <div style={{ display: "flex", gap: 6, justifyContent: "flex-end" }}>
                       <Button variant="secondary" size="sm" onClick={() => setResetTarget(u)}>Reset password</Button>
+                      {u.role === "admin" && <Button variant="secondary" size="sm" onClick={() => void resetMfa(u)}>Reset MFA</Button>}
                       <Button variant="secondary" size="sm" onClick={() => toggleActive(u)} disabled={u.id === me?.id}>{u.isActive ? "Disable" : "Enable"}</Button>
                       <Button variant="danger" size="sm" onClick={() => deleteUser(u)} disabled={u.id === me?.id}>Delete</Button>
                     </div>

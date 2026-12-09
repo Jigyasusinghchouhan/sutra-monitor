@@ -1,7 +1,6 @@
 # ONE file, ONE command. Copy only this file to each server you want monitored (the image is pulled from Docker Hub):
 #
-#   MONITOR_URL=https://sutra.breezestay.in MONITOR_ENROLLMENT_TOKEN=<token> docker compose up -d
-#   (app-infra.sutra.breezestay.in stays a working alias until agents are re-pointed.)
+#   MONITOR_URL=https://monitor.example.com MONITOR_ENROLLMENT_TOKEN=<token> docker compose up -d
 #   docker logs -f monitor-agent        # expect a heartbeat line within ~10 s
 #
 # It monitors EVERYTHING on the host: Docker containers, systemd services/timers and PM2 processes (every user's PM2),
@@ -17,7 +16,7 @@
 
 services:
   monitor-agent:
-    image: ${MONITOR_AGENT_IMAGE:-jigyasuchouhan/monitor-agent:latest}
+    image: ${MONITOR_AGENT_IMAGE:-jigyasusinghchouhan/monitor-agent:latest}
     container_name: monitor-agent
     restart: unless-stopped
     pid: host

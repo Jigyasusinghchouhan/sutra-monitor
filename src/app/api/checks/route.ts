@@ -4,6 +4,8 @@ import { authorize, roleHas } from "@/lib/authz";
 import { logAudit } from "@/lib/audit";
 import { encryptSecret } from "@/lib/secrets";
 import { validateCheckConfig } from "@/lib/check-validation";
+import { parseReliability, RELIABILITY_DEFAULTS } from "@/lib/check-reliability";
+import { createSecret, hashSecret } from "@/lib/agent-crypto";
 
 /** config.authPasswordCiphertext never leaves this route — the client only ever sees whether
  * basic auth is configured, same pattern as every other encrypted secret in this app. */
@@ -15,8 +17,8 @@ function scrubConfig(config: Record<string, unknown> | null): Record<string, unk
 
 export const runtime = "nodejs";
 
-const checkTypes = new Set(["website", "ssl", "systemd_service", "systemd_timer", "docker_container"]);
-const workerRunTypes = new Set(["website", "ssl"]);
+const checkTypes = new Set(["website", "ssl", "domain", "dns", "tcp", "heartbeat", "systemd_service", "systemd_timer", "docker_container", "windows_service", "launchd_job"]);
+const workerRunTypes = new Set(["website", "ssl", "domain", "dns", "tcp", "heartbeat"]);
 
 export async function GET() {
   const authz = await authorize("monitoring:read"); if ("error" in authz) return authz.error;
@@ -24,6 +26,8 @@ export async function GET() {
         SELECT c.id, c.check_type AS "checkType", c.name, c.server_id AS "serverId", c.config,
            c.interval_sec AS "intervalSec", c.failure_threshold AS "failureThreshold",
            c.recovery_threshold AS "recoveryThreshold", c.severity, c.enabled, c.is_public AS "isPublic",
+           c.retry_interval_sec AS "retryIntervalSec", c.confirmations, c.flap_cooldown_minutes AS "flapCooldownMinutes",
+           c.last_ping_at AS "lastPingAt",
           s.display_name AS "serverName", s.hostname,
           latest.status AS "latestStatus", latest.received_at AS "lastObservedAt",
           latest.latency_ms AS "latencyMs", latest.detail AS "latestDetail"
@@ -58,7 +62,7 @@ export async function POST(request: NextRequest) {
   const serverId = body?.serverId === null || typeof body?.serverId === "string" ? body.serverId : undefined;
   const severity = "critical";
   const intervalSec = Number(body?.intervalSec ?? 60);
-  const failureThreshold = Number(body?.failureThreshold ?? 2);
+  const failureThreshold = Number(body?.failureThreshold ?? (checkType === "heartbeat" ? 1 : 2));
   const recoveryThreshold = Number(body?.recoveryThreshold ?? 2);
   const config = body?.config;
   const isPublic = Boolean(body?.isPublic);
@@ -70,6 +74,11 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Website/SSL checks are worker-run; agent checks require a server." }, { status: 400 });
   }
 
+  const reliability = parseReliability(body);
+  if (!reliability.ok) return NextResponse.json({ error: reliability.error }, { status: 400 });
+  const rel = { ...RELIABILITY_DEFAULTS, ...reliability.values };
+  if (checkType === "heartbeat" && intervalSec < 30) return NextResponse.json({ error: "A heartbeat's expected check-in period must be at least 30 seconds." }, { status: 400 });
+
   const validated = await validateCheckConfig(checkType, config);
   if (!validated.ok) return NextResponse.json({ error: validated.error }, { status: 400 });
   const finalConfig = { ...validated.config } as Record<string, unknown>;
@@ -78,16 +87,22 @@ export async function POST(request: NextRequest) {
     delete finalConfig.authPassword;
   }
 
+  // Heartbeat checks get a one-time secret URL token; only its SHA-256 is stored, so it is shown exactly once.
+  const heartbeatToken = checkType === "heartbeat" ? createSecret() : null;
+
   const result = await db.query(
-    `INSERT INTO checks (check_type, name, server_id, config, interval_sec, failure_threshold, recovery_threshold, severity, is_public)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+    `INSERT INTO checks (check_type, name, server_id, config, interval_sec, failure_threshold, recovery_threshold, severity, is_public,
+                          retry_interval_sec, confirmations, flap_cooldown_minutes, heartbeat_token_hash)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
      RETURNING id, check_type AS "checkType", name, server_id AS "serverId", config,
        interval_sec AS "intervalSec", failure_threshold AS "failureThreshold",
-       recovery_threshold AS "recoveryThreshold", severity, enabled, is_public AS "isPublic"`,
-    [checkType, name, serverId, JSON.stringify(finalConfig), intervalSec, failureThreshold, recoveryThreshold, severity, isPublic],
+       recovery_threshold AS "recoveryThreshold", severity, enabled, is_public AS "isPublic",
+       retry_interval_sec AS "retryIntervalSec", confirmations, flap_cooldown_minutes AS "flapCooldownMinutes"`,
+    [checkType, name, serverId, JSON.stringify(finalConfig), intervalSec, failureThreshold, recoveryThreshold, severity, isPublic,
+      rel.retryIntervalSec, rel.confirmations, rel.flapCooldownMinutes, heartbeatToken ? hashSecret(heartbeatToken) : null],
   );
 
-  await logAudit({ actorId: admin.id, action: "check.create", targetType: "check", targetId: result.rows[0].id, detail: { name, checkType } });
+  await logAudit({ actorId: admin.id, action: "check.create", targetType: "check", targetId: result.rows[0].id, detail: { name, checkType, ...(heartbeatToken ? { heartbeatTokenIssued: true } : {}) } });
 
-  return NextResponse.json({ check: { ...result.rows[0], config: scrubConfig(result.rows[0].config) } }, { status: 201 });
+  return NextResponse.json({ check: { ...result.rows[0], config: scrubConfig(result.rows[0].config) }, ...(heartbeatToken ? { heartbeatToken } : {}) }, { status: 201 });
 }

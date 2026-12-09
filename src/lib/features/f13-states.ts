@@ -9,7 +9,7 @@ export type InstallMethod = "full" | "docker" | "systemd";
 export const INSTALL_METHODS: readonly InstallMethod[] = ["full", "docker", "systemd"];
 export const INSTALL_METHOD_LABEL: Record<InstallMethod, string> = { full: "Docker (full)", docker: "Docker only", systemd: "systemd" };
 
-export const AGENT_IMAGE = "jigyasuchouhan/monitor-agent:latest";
+export const AGENT_IMAGE = "jigyasusinghchouhan/monitor-agent:latest";
 /** Shown in place of the token when the viewer has none (viewers, or before an admin generates one). */
 export const TOKEN_PLACEHOLDER = "<ENROLLMENT_TOKEN>";
 

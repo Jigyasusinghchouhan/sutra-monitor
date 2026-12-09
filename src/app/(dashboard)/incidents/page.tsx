@@ -83,6 +83,7 @@ type Deletion = {
 
 type MetricsResponse = {
   trend: { week: string; mttaMinutes: number | null; mttrMinutes: number | null }[];
+  periods?: { days: number; total: number; resolvedCount: number; withRootCause: number; mttaMinutes: number | null; mttrMinutes: number | null; mttrMedianMinutes: number | null }[];
   last30Days: { mttaMinutes: number | null; mttrMinutes: number | null; resolvedCount: number };
 };
 
@@ -685,6 +686,21 @@ export default function IncidentsPage() {
                 <div className="value">{metrics.last30Days.resolvedCount}</div>
               </div>
             </div>
+            {metrics.periods && (
+              <Card>
+                <CardHeader><h2>Summary by period</h2></CardHeader>
+                <CardContent>
+                  <table style={{ width: "100%", fontSize: 12.5, borderCollapse: "collapse" }}>
+                    <thead><tr style={{ textAlign: "left", color: "var(--text-faint)" }}><th>Period</th><th>Incidents</th><th>Resolved</th><th>MTTA</th><th>MTTR (mean)</th><th>MTTR (median)</th><th>With root cause</th></tr></thead>
+                    <tbody>
+                      {metrics.periods.map((p) => (
+                        <tr key={p.days}><td>Last {p.days} days</td><td>{p.total}</td><td>{p.resolvedCount}</td><td>{formatMinutes(p.mttaMinutes)}</td><td>{formatMinutes(p.mttrMinutes)}</td><td>{formatMinutes(p.mttrMedianMinutes)}</td><td>{p.withRootCause}/{p.resolvedCount}</td></tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </CardContent>
+              </Card>
+            )}
             <Card>
               <CardHeader>
                 <h2>MTTA trend &mdash; last 90 days, by week</h2>
@@ -1391,7 +1407,7 @@ export default function IncidentsPage() {
                       <Input
                         value={form.resolvedBy}
                         onChange={(e) => setForm({ ...form, resolvedBy: e.target.value })}
-                        placeholder="email@sutra.breezestay.in"
+                        placeholder="email@example.com"
                         required
                       />
                     </div>

@@ -38,7 +38,10 @@ export async function getCurrentAdmin() {
   if (!token) return null;
   const hash = hashSession(token);
   const result = await db.query(
-    `SELECT a.id, a.email, a.role, a.must_change_password AS "mustChangePassword", (s.last_seen_at < now() - interval '1 minute') AS "touch"
+    `SELECT a.id, a.email, a.role, a.must_change_password AS "mustChangePassword",
+            (a.role = 'admin' AND COALESCE((SELECT value->>'enforceAdmins' FROM system_settings WHERE key = 'mfa_policy'), 'false') = 'true'
+              AND NOT EXISTS (SELECT 1 FROM admin_mfa m WHERE m.admin_id = a.id AND m.enabled_at IS NOT NULL)) AS "mfaEnrollmentRequired",
+            (s.last_seen_at < now() - interval '1 minute') AS "touch"
      FROM admin_sessions s JOIN admins a ON a.id = s.admin_id
      WHERE s.session_hash = $1 AND s.expires_at > now() AND s.last_seen_at > now() - make_interval(mins => $2) AND a.is_active = true`,
     [hash, SESSION_IDLE_MINUTES],

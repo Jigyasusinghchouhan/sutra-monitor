@@ -1,12 +1,13 @@
 // Single source of truth for public-site identity and externally configured links. Nothing here is guessed:
 // optional links come from environment variables and the UI omits (or renders as plain text) whatever is unset.
 
-export const SITE_URL = (process.env.NEXT_PUBLIC_APP_URL || "https://sutra.breezestay.in").replace(/\/+$/, "");
+export const SITE_URL = (process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000").replace(/\/+$/, "");
 export const SITE_NAME = "Sutra";
 export const SITE_CATEGORY = "Open-Source Infrastructure Monitoring";
 export const SITE_HEADLINE = "Every node, connected.";
 export const SITE_TAGLINE = "One dashboard. All your servers. Complete infrastructure visibility.";
-export const PARENT_COMPANY = "Abhyagaat";
+/** Who operates this deployment, shown in the public footer and legal pages. Set SITE_OPERATOR_NAME to your organisation. */
+export const PARENT_COMPANY = process.env.SITE_OPERATOR_NAME?.trim() || "the Sutra Monitor contributors";
 
 /** Trimmed env value, or undefined when unset/blank. */
 function env(name: string): string | undefined {
@@ -23,13 +24,12 @@ function envUrl(name: string): string | undefined {
 export type ProductLink = { name: string; href?: string; current?: boolean };
 
 /** Sutra is this site. BreezeStay and Dhrishti use the URLs supplied by the owner; SITE_BREEZESTAY_URL / SITE_DHRISHTI_URL override them. */
-const BREEZESTAY_DEFAULT = "http://breezestay.in/";
-const DHRISHTI_DEFAULT = "https://drishti.breezestay.in/";
 
 export function productLinks(): ProductLink[] {
   return [
-    { name: "BreezeStay", href: envUrl("SITE_BREEZESTAY_URL") ?? BREEZESTAY_DEFAULT },
-    { name: "Dhrishti", href: envUrl("SITE_DHRISHTI_URL") ?? DHRISHTI_DEFAULT },
+    // Sister products appear only when the operator configures their URLs.
+    ...(envUrl("SITE_BREEZESTAY_URL") ? [{ name: "BreezeStay", href: envUrl("SITE_BREEZESTAY_URL") }] : []),
+    ...(envUrl("SITE_DHRISHTI_URL") ? [{ name: "Dhrishti", href: envUrl("SITE_DHRISHTI_URL") }] : []),
     { name: "Sutra", href: "/", current: true },
   ];
 }

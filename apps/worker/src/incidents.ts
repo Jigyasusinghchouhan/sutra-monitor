@@ -17,6 +17,13 @@ export type Check = {
   recoveryThreshold: number;
   severity: "info" | "warning" | "critical";
   lastProbedAt?: string | null;
+  /** Latest recorded result status, and whether an incident is currently open (worker cycle query). */
+  lastStatus?: string | null;
+  hasActiveIncident?: boolean;
+  /** False-alert reduction (migration 049). */
+  retryIntervalSec?: number | null;
+  confirmations?: number;
+  flapCooldownMinutes?: number | null;
 };
 
 

@@ -8,7 +8,7 @@ import type { NotificationChannelStats, NotificationDto } from "@/lib/api-types"
 
 export const runtime = "nodejs";
 
-const CHANNEL_LABEL = { teams: "Microsoft Teams", smtp: "Email", power_automate: "Power Automate" } as const;
+const CHANNEL_LABEL = { teams: "Microsoft Teams", smtp: "Email", power_automate: "Power Automate", slack: "Slack", teams_webhook: "Microsoft Teams (webhook)", pagerduty: "PagerDuty", webhook: "Signed webhook", google_chat: "Google Chat", email: "Email (recipient list)" } as const;
 const TYPE_LABEL = { failure: "Incident opened", recovery: "Recovery", reminder: "Reminder", escalation: "Escalation", delivery_failure: "Delivery failure" } as const;
 
 /** Delivery history (Teams / Email / Power Automate; the in-app dashboard rows are not deliveries). Newest first, max 500.
@@ -18,7 +18,7 @@ export async function GET(request: NextRequest) {
   const p = request.nextUrl.searchParams;
   const status = p.get("status"); const channel = p.get("channel"); const eventType = p.get("eventType"); const serverId = p.get("serverId");
   if (status && !(status in NOTIFICATION_STATUS)) return fail("status must be pending, sent, failed, retrying or skipped.");
-  if (channel && !(channel in CHANNEL_LABEL)) return fail("channel must be teams, smtp or power_automate.");
+  if (channel && !(channel in CHANNEL_LABEL)) return fail("channel must be teams, smtp, power_automate, slack, teams_webhook, pagerduty, webhook, google_chat or email.");
   if (eventType && !(eventType in TYPE_LABEL)) return fail("eventType is not valid.");
   if (serverId && !/^[0-9a-f-]{36}$/i.test(serverId)) return fail("serverId must be a UUID.");
 

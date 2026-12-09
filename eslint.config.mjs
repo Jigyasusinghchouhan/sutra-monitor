@@ -14,8 +14,6 @@ const eslintConfig = defineConfig([
     "apps/agent/dist/**",
     "apps/worker/dist/**",
     "next-env.d.ts",
-    // Python job (apps/flower-monitor) is not part of this app's lint scope.
-    "apps/flower-monitor/**",
   ]),
   {
     rules: {

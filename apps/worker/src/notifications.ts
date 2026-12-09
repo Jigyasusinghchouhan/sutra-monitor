@@ -4,13 +4,16 @@ import { decryptSecret } from "./secrets.js";
 import { safeFetch } from "./safe-fetch.js";
 import { validateResolvedTarget, validateTargetHost } from "./net-guard.js";
 import { isWithinWorkingHours, type NotificationSchedule } from "./notification-schedule.js";
+import { deliverGroupedToChannel, deliverToChannel, isChannelKind, isGroupableKind, loadChannels, queueChannelNotifications, type ChannelKind, type ChannelRow } from "./channels.js";
 import { emailHtml, emailSubject, emailText, notificationSubject, powerAutomatePayload, teamsAdaptiveCard, teamsGroupedCard } from "./formatters.js";
 export { emailHtml, notificationFacts, notificationView, type NotificationView } from "./formatters.js";
 
-type Channel = "teams" | "smtp" | "power_automate";
+type Channel = "teams" | "smtp" | "power_automate" | ChannelKind;
 type EventType = "failure" | "recovery" | "reminder" | "escalation" | "delivery_failure";
 export type Notification = {
   id: string; channel: Channel; eventType: EventType; attempts: number; maxAttempts: number; incidentStatus: string; message: string | null;
+  /** notification_channels.id for the extra channels (slack / teams_webhook / pagerduty / webhook); null for the built-in ones. */
+  channelId?: string | null; checkId?: string;
   checkName: string; checkType: string; serverId: string | null; serverName: string | null; summary: string; severity: string; incidentId: string; openedAt: string;
   // context for the enriched alert (see notificationView)
   environment: string | null; config: Record<string, unknown> | null; image: string | null; resolvedAt: string | null; autoResolved: boolean; failureDetail: unknown;
@@ -21,10 +24,12 @@ type Settings = {
   powerAutomateUrl: string | null; escalationTeamsWebhook: string | null;
   /** Explicit switches (default on). Off = nothing is queued or sent on that channel, the stored URL is kept. */
   powerAutomateEnabled: boolean; escalationEnabled: boolean;
+  /** Alert grouping: failure notices are held this long after the incident opens so related ones leave as one message (0 = off). */
+  groupWindowSeconds?: number;
 };
 
 async function loadSettings(client: PoolClient): Promise<Settings> {
-  const result = await client.query("SELECT teams_webhook_ciphertext, smtp_host_ciphertext, smtp_port, smtp_secure, smtp_user_ciphertext, smtp_password_ciphertext, smtp_from, smtp_to_ciphertext, power_automate_url_ciphertext, escalation_teams_webhook_ciphertext, power_automate_enabled, escalation_enabled FROM notification_settings WHERE id = true");
+  const result = await client.query("SELECT teams_webhook_ciphertext, smtp_host_ciphertext, smtp_port, smtp_secure, smtp_user_ciphertext, smtp_password_ciphertext, smtp_from, smtp_to_ciphertext, power_automate_url_ciphertext, escalation_teams_webhook_ciphertext, power_automate_enabled, escalation_enabled, group_window_seconds FROM notification_settings WHERE id = true");
   const row = result.rows[0];
   return {
     teamsWebhook: row ? decryptSecret(row.teams_webhook_ciphertext) : process.env.MONITOR_TEAMS_WEBHOOK_URL ?? null,
@@ -39,6 +44,7 @@ async function loadSettings(client: PoolClient): Promise<Settings> {
     escalationTeamsWebhook: row ? decryptSecret(row.escalation_teams_webhook_ciphertext) : null,
     powerAutomateEnabled: row?.power_automate_enabled ?? true,
     escalationEnabled: row?.escalation_enabled ?? true,
+    groupWindowSeconds: row?.group_window_seconds ?? 0,
   };
 }
 
@@ -51,6 +57,7 @@ const BATCH_SIZE = 20;
 /** Why a notification cannot be sent right now because the channel isn't set up. Not a failure:
  * it is recorded as 'skipped' with this reason so the UI can show it, and it never burns retries. */
 function configProblem(notification: Notification, settings: Settings): string | null {
+  if (isChannelKind(notification.channel)) return null; // extra channels are validated against their notification_channels row in processNotifications
   if (notification.channel === "teams") {
     if (notification.eventType === "escalation") return settings.escalationTeamsWebhook ? null : "escalation webhook not configured";
     return settings.teamsWebhook ? null : "Teams webhook not configured";
@@ -65,9 +72,13 @@ async function postJson(url: string, payload: unknown, label: string) {
   if (response.status < 200 || response.status >= 300) throw new Error(`${label} returned ${response.status}`);
 }
 
-async function deliver(notification: Notification, settings: Settings) {
+async function deliver(notification: Notification, settings: Settings, channels?: Map<string, ChannelRow>) {
   const subject = notificationSubject(notification);
-  if (notification.channel === "teams") {
+  if (isChannelKind(notification.channel)) {
+    const channel = notification.channelId ? channels?.get(notification.channelId) : undefined;
+    if (!channel) throw new Error("notification channel no longer exists");
+    await deliverToChannel(notification, channel, { host: settings.smtpHost, port: settings.smtpPort, secure: settings.smtpSecure, user: settings.smtpUser, password: settings.smtpPassword, from: settings.smtpFrom });
+  } else if (notification.channel === "teams") {
     const url = notification.eventType === "escalation" ? settings.escalationTeamsWebhook : settings.teamsWebhook;
     if (!url) throw new Error("Teams webhook is not configured");
     await postJson(url, teamsAdaptiveCard(notification), "Teams");
@@ -154,7 +165,7 @@ async function raiseDeliveryFailure(client: PoolClient, notification: Notificati
  * two workers can never claim the same row, and a worker that dies mid-send leaves a lease that
  * expires and is recovered (at-least-once delivery; the attempt is already counted so a poison row
  * cannot loop forever). */
-async function claimDue(client: PoolClient): Promise<Notification[]> {
+async function claimDue(client: PoolClient, groupWindowSeconds = 0): Promise<Notification[]> {
   const abandoned = await client.query(
     `UPDATE notifications SET status = 'exhausted', lease_until = NULL, error_detail = COALESCE(error_detail, 'worker died while sending, retries exhausted')
      WHERE status = 'sending' AND lease_until < now() AND attempts >= max_attempts RETURNING id`,
@@ -168,12 +179,14 @@ async function claimDue(client: PoolClient): Promise<Notification[]> {
   const claimed = await client.query(
     `WITH due AS (
        SELECT id FROM notifications
-       WHERE channel IN ('teams', 'smtp', 'power_automate')
+       WHERE channel IN ('teams', 'smtp', 'power_automate', 'slack', 'teams_webhook', 'pagerduty', 'webhook', 'google_chat', 'email')
          AND ((status IN ('pending', 'retrying') AND next_attempt_at <= now()) OR (status = 'sending' AND lease_until < now()))
          -- F04: failure/reminder/automatic-escalation rows of a SNOOZED check are not claimed. They stay in their current
          -- state (no attempt counted, nothing marked skipped) and go out on the first pass after snoozed_until, if the
          -- incident is still open by then (otherwise the incident_resolved_before_delivery skip below applies).
          -- Recovery and delivery_failure rows, and a manual escalation (an explicit human request), are not held.
+         -- Alert grouping: a brand-new failure notice waits out the grouping window so related failures leave together.
+         AND NOT ($2::int > 0 AND event_type = 'failure' AND status = 'pending' AND created_at > now() - ($2::int * interval '1 second'))
          AND NOT (event_type IN ('failure', 'reminder', 'escalation') AND message IS DISTINCT FROM 'manual'
                   AND EXISTS (SELECT 1 FROM incidents si JOIN checks sc ON sc.id = si.check_id
                               WHERE si.id = notifications.incident_id AND sc.snoozed_until > now()))
@@ -182,11 +195,11 @@ async function claimDue(client: PoolClient): Promise<Notification[]> {
      )
      UPDATE notifications n SET status = 'sending', lease_until = now() + ($1 * interval '1 second'), attempts = n.attempts + 1, last_attempt_at = now()
      FROM due WHERE n.id = due.id RETURNING n.id`,
-    [LEASE_SECONDS],
+    [LEASE_SECONDS, groupWindowSeconds],
   );
   if (claimed.rowCount === 0) return [];
   const result = await client.query(
-    `SELECT n.id, n.channel, n.event_type AS "eventType", n.attempts, n.max_attempts AS "maxAttempts", n.message,
+    `SELECT n.id, n.channel, n.channel_id AS "channelId", c.id AS "checkId", n.event_type AS "eventType", n.attempts, n.max_attempts AS "maxAttempts", n.message,
             c.name AS "checkName", c.check_type AS "checkType", c.server_id AS "serverId", s.display_name AS "serverName",
             i.id AS "incidentId", i.status AS "incidentStatus", i.summary, i.severity, i.opened_at AS "openedAt", i.resolved_at AS "resolvedAt", i.auto_resolved AS "autoResolved",
             s.environment, c.config - ARRAY['authPasswordCiphertext', 'authPassword', 'headers', 'body', 'authUsername'] AS config,
@@ -222,16 +235,46 @@ export const suppressedBySchedule = (n: Pick<Notification, "serverId" | "eventTy
   Boolean(n.serverId) && n.eventType !== "delivery_failure" && !(n.eventType === "escalation" && n.message === "manual")
   && !isWithinWorkingHours(schedules.get(n.serverId as string), now);
 
+/** Maintenance windows in effect right now (same open-ended cap as incidents.ts activeMaintenanceWindow). */
+export type ActiveMaintenance = { scope: "server" | "check"; serverId: string | null; checkId: string | null };
+async function loadActiveMaintenance(client: PoolClient): Promise<ActiveMaintenance[]> {
+  const hours = Number(process.env.MONITOR_MAINTENANCE_OPEN_ENDED_MAX_HOURS ?? 24);
+  const r = await client.query(
+    `SELECT scope, server_id AS "serverId", check_id AS "checkId" FROM maintenance_windows
+     WHERE ended_at IS NULL AND starts_at <= now()
+       AND ((ends_at IS NOT NULL AND ends_at > now()) OR (ends_at IS NULL AND starts_at > now() - make_interval(hours => $1)))`, [hours]);
+  return r.rows as ActiveMaintenance[];
+}
+
+/**
+ * A maintenance window silences alerts for its server / check: new failure notices, reminders and automatic escalations that come due
+ * while it is in effect are discarded (also for incidents that were already open when the window started). Recovery notices (they close
+ * out what was announced), delivery_failure notices and a manual escalation (an explicit human request) are exempt.
+ */
+export const suppressedByMaintenance = (n: Pick<Notification, "serverId" | "checkId" | "eventType" | "message">, windows: ActiveMaintenance[]): boolean =>
+  ["failure", "reminder", "escalation"].includes(n.eventType) && !(n.eventType === "escalation" && n.message === "manual")
+  && windows.some((w) => (w.scope === "server" && Boolean(n.serverId) && w.serverId === n.serverId) || (w.scope === "check" && Boolean(n.checkId) && w.checkId === n.checkId));
+
 export async function processNotifications(client: PoolClient, now: Date = new Date()) {
   const settings = await loadSettings(client);
-  const rows = await claimDue(client);
+  try { await queueChannelNotifications(client); }
+  catch (error) { console.error(JSON.stringify({ event: "channel_queueing_failed", error: error instanceof Error ? error.message : String(error) })); }
+  const rows = await claimDue(client, settings.groupWindowSeconds ?? 0);
+  const channels = await loadChannels(client, [...new Set(rows.map((r) => r.channelId).filter((c): c is string => Boolean(c)))]);
+  const maintenance = rows.length > 0 ? await loadActiveMaintenance(client) : [];
   const schedules = await loadSchedules(client, [...new Set(rows.map((r) => r.serverId).filter((s): s is string => Boolean(s)))]);
 
   const deliverable: Notification[] = [];
   for (const notification of rows) {
     if (suppressedBySchedule(notification, schedules, now)) { await markSkipped(client, notification, "outside_working_hours"); continue; }
+    if (suppressedByMaintenance(notification, maintenance)) { await markSkipped(client, notification, "maintenance_window"); continue; }
     // A channel switched off in the settings: nothing goes out on it, and what was already queued is discarded for good (not a failure).
-    if ((notification.channel === "power_automate" && !settings.powerAutomateEnabled) || (notification.eventType === "escalation" && !settings.escalationEnabled)) { await markSkipped(client, notification, "channel_disabled"); continue; }
+    if ((notification.channel === "power_automate" && !settings.powerAutomateEnabled) || (notification.eventType === "escalation" && !isChannelKind(notification.channel) && !settings.escalationEnabled)) { await markSkipped(client, notification, "channel_disabled"); continue; }
+    if (isChannelKind(notification.channel)) {
+      const channel = notification.channelId ? channels.get(notification.channelId) : undefined;
+      if (!channel) { await markSkipped(client, notification, "channel_not_configured: channel deleted or unreadable"); continue; }
+      if (!channel.enabled) { await markSkipped(client, notification, "channel_disabled"); continue; }
+    }
     const problem = configProblem(notification, settings);
     if (problem) { await markSkipped(client, notification, `channel_not_configured: ${problem}`); continue; }
     // A failure/reminder/escalation for an incident that has since recovered is stale noise.
@@ -248,15 +291,16 @@ export async function processNotifications(client: PoolClient, now: Date = new D
     deliverable.push(notification);
   }
 
-  // Group only Teams 'failure' notifications that share a server — one bad host tripping several
-  // checks at once. Everything else is sent individually.
+  // Group only 'failure' notifications of the chat-style channels (Teams, Slack, Teams webhooks) that share a server — one bad
+  // host tripping several checks at once. Everything else is sent individually.
   const groupable = new Map<string, Notification[]>();
   const individual: Notification[] = [];
   for (const notification of deliverable) {
-    if (notification.channel === "teams" && notification.eventType === "failure" && notification.serverId) {
-      const bucket = groupable.get(notification.serverId) ?? [];
+    if ((notification.channel === "teams" || isGroupableKind(notification.channel)) && notification.eventType === "failure" && notification.serverId) {
+      const key = `${notification.channel}:${notification.channelId ?? ""}:${notification.serverId}`;
+      const bucket = groupable.get(key) ?? [];
       bucket.push(notification);
-      groupable.set(notification.serverId, bucket);
+      groupable.set(key, bucket);
     } else {
       individual.push(notification);
     }
@@ -269,14 +313,16 @@ export async function processNotifications(client: PoolClient, now: Date = new D
     if (bucket.length < 2) { individual.push(...bucket); continue; }
     tasks.push({ ids: bucket.map((n) => n.id), run: async () => {
       try {
-        await postJson(settings.teamsWebhook!, teamsGroupedCard(bucket, bucket[0].serverName), "Teams");
+        const channel = bucket[0].channelId ? channels.get(bucket[0].channelId) : undefined;
+        if (isChannelKind(bucket[0].channel)) await deliverGroupedToChannel(bucket, bucket[0].serverName, channel!);
+        else await postJson(settings.teamsWebhook!, teamsGroupedCard(bucket, bucket[0].serverName), "Teams");
         await markSent(client, bucket);
       } catch (error) { await markFailed(client, bucket, error, settings); }
     } });
   }
   for (const notification of individual) {
     tasks.push({ ids: [notification.id], run: async () => {
-      try { await deliver(notification, settings); await markSent(client, [notification]); }
+      try { await deliver(notification, settings, channels); await markSent(client, [notification]); }
       catch (error) { await markFailed(client, [notification], error, settings); }
     } });
   }

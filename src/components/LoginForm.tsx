@@ -21,6 +21,8 @@ export function LoginForm() {
   const [success, setSuccess] = useState("");
   const [fieldErrors, setFieldErrors] = useState<{ email?: string; password?: string }>({});
   const [busy, setBusy] = useState(false);
+  const [mfaStep, setMfaStep] = useState(false);
+  const [mfaCode, setMfaCode] = useState("");
 
   function validate() {
     const next: { email?: string; password?: string } = {};
@@ -36,13 +38,17 @@ export function LoginForm() {
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError(""); setSuccess("");
-    if (!validate()) return;
+    if (!mfaStep && !validate()) return;
     setBusy(true);
     try {
-      const endpoint = setup ? "/api/auth/bootstrap" : "/api/auth/login";
-      const response = await fetch(endpoint, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, password }) });
+      const endpoint = mfaStep ? "/api/auth/mfa" : setup ? "/api/auth/bootstrap" : "/api/auth/login";
+      const response = await fetch(endpoint, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(mfaStep ? { code: mfaCode } : { email, password }) });
       const payload = await response.json().catch(() => ({}));
-      if (!response.ok) { setError(payload.error ?? "Authentication failed."); return; }
+      if (!response.ok) {
+        if (mfaStep && payload.code === "MFA_EXPIRED") { setMfaStep(false); setMfaCode(""); }
+        setError(payload.error ?? "Authentication failed."); return;
+      }
+      if (payload.mfaRequired) { setMfaStep(true); return; }
       if (setup) { setSetup(false); setPassword(""); setSuccess("Administrator created. Sign in with the new account."); return; }
       router.push(payload.admin?.mustChangePassword ? "/change-password" : "/"); router.refresh();
     } catch {
@@ -62,7 +68,7 @@ export function LoginForm() {
         <div>
           <Label htmlFor="login-email" className="block text-sm font-medium text-ink-600">Email</Label>
           <Input variant="bare" id="login-email" name="email" type="email" value={email}
-            onChange={(e) => setEmail(e.target.value)} placeholder="you@sutra.breezestay.in"
+            onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com"
             autoComplete={setup ? "email" : "username"} required
             aria-invalid={fieldErrors.email ? true : undefined}
             aria-describedby={fieldErrors.email ? "login-email-error" : undefined}
@@ -86,6 +92,14 @@ export function LoginForm() {
           </div>
           {fieldErrors.password && <p id="login-password-error" className="mt-1 text-xs text-red-700">{fieldErrors.password}</p>}
         </div>
+        {mfaStep && (
+          <div>
+            <Label htmlFor="login-mfa" className="block text-sm font-medium text-ink-600">Authentication code</Label>
+            <Input variant="bare" id="login-mfa" name="code" inputMode="text" autoComplete="one-time-code" autoFocus value={mfaCode}
+              onChange={(e) => setMfaCode(e.target.value)} placeholder="6-digit code or recovery code" required
+              className={`${field} border-line`} />
+          </div>
+        )}
         {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
         {success && <p role="status" className="rounded-lg border border-brand-200 bg-brand-50 px-3 py-2 text-sm text-accent-700">{success}</p>}
         <Button variant="unstyled" type="submit" disabled={busy} aria-busy={busy}

@@ -1,7 +1,6 @@
 // Resets the monitoring data to "websites only": removes every server and everything attached to it, every non-website check
 // with its results and incidents, and the activity feed. KEEPS: website + SSL checks (with their results, incidents and
 // notifications), users/sessions/settings/thresholds/notification channels/maintenance state, and the (append-only) audit log.
-// Celery/Flower is configured in apps/flower-monitor, not in the database, so it is untouched.
 // Dry run unless --apply. Take a backup first (scripts/backup-db.sh). Safe to re-run: every step is idempotent.
 //   node scripts/reset-monitoring-data.mjs [--apply]     (load env with scripts/lib/load-env.sh, never `source` env files)
 import { readFileSync } from "node:fs";

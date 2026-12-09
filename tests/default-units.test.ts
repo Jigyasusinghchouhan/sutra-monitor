@@ -29,7 +29,7 @@ describe("the monitor's own components are hidden", () => {
   it("hides the monitor's containers by name or image, but not other containers", () => {
     expect(isMonitorOwnContainer("sutra-prod-monitor-web-1")).toBe(true);
     expect(isMonitorOwnContainer("sutra-prod-monitor-worker-1", "sutra-monitor-web:968d365afd0a")).toBe(true);
-    expect(isMonitorOwnContainer("monitor-agent", "jigyasuchouhan/monitor-agent:latest")).toBe(true);
+    expect(isMonitorOwnContainer("monitor-agent", "jigyasusinghchouhan/monitor-agent:latest")).toBe(true);
     expect(isMonitorOwnContainer("buildx_buildkit_multiarch0", "moby/buildkit:buildx-stable-1")).toBe(true); // the image-build helper
     expect(isMonitorOwnContainer("monitor-test-pg", "pgvector/pgvector:pg16")).toBe(true); // throwaway test databases never show up
     expect(isMonitorOwnContainer("anything", "sutra-monitor-web:abc")).toBe(true);

@@ -4,7 +4,15 @@
 >
 > One dashboard. All your servers. Complete infrastructure visibility.
 
-Infrastructure monitoring for Sutra servers: a Next.js dashboard + API, a background **worker** that evaluates
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+
+Open-source infrastructure, service and website monitoring, with **agents for Linux, Windows, macOS and Docker** (amd64, arm64 and more),
+alerts to email, Slack, Teams, Google Chat, PagerDuty and webhooks, public status pages, incidents, an audit log and MFA.
+**Quick start (local):** `node scripts/dev-setup.mjs --seed && npm run dev`, then open http://localhost:3000.
+See [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md) and [docs/ENTERPRISE_ROADMAP.md](docs/ENTERPRISE_ROADMAP.md)
+(open core: this code is Apache-2.0; enterprise add-ons are described in [ENTERPRISE.md](ENTERPRISE.md)).
+
+Architecture: a Next.js dashboard + API, a background **worker** that evaluates
 checks and delivers alerts, and a Linux **agent** that reports host/Docker/systemd state. Data lives in PostgreSQL (RDS).
 
 ```

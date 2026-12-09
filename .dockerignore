@@ -11,12 +11,6 @@ node_modules
 out
 apps/*/dist
 apps/*/node_modules
-apps/flower-monitor/config.ini
-apps/flower-monitor/.venv
-apps/flower-monitor/logs
-apps/flower-monitor/alert_state.json
-apps/flower-monitor/dashboard.html
-apps/flower-monitor/__pycache__
 backups
 logs
 *.log
@@ -30,4 +24,3 @@ Dockerfile*
 docker-compose*.yml
 .dockerignore
 vitest.config.ts
-apps/flower-monitor/.*.lock

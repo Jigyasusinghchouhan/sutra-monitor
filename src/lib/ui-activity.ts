@@ -26,7 +26,7 @@ export function dayBuckets(isoList: Array<string | null | undefined>, days = 14,
     const idx = Math.floor((t - start) / 86_400_000);
     if (idx >= 0 && idx < days) counts[idx] += 1;
   }
-  const labels = counts.map((_, i) => new Date(start + i * 86_400_000).toLocaleDateString(undefined, { month: "short", day: "numeric" }));
+  const labels = counts.map((_, i) => new Date(start + i * 86_400_000).toLocaleDateString("en-US", { month: "short", day: "numeric" }));
   return { counts, labels };
 }
 
@@ -55,7 +55,7 @@ export function dayBucketsBySeverity(
     else if (inc.severity === "warning") warning[idx] += 1;
     else other[idx] += 1;
   }
-  const labels = critical.map((_, i) => new Date(start + i * 86_400_000).toLocaleDateString(undefined, { month: "short", day: "numeric" }));
+  const labels = critical.map((_, i) => new Date(start + i * 86_400_000).toLocaleDateString("en-US", { month: "short", day: "numeric" }));
   return { critical, warning, other, labels };
 }
 

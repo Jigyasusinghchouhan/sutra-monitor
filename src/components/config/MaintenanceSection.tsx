@@ -40,8 +40,16 @@ type Suppression = {
   lastSuppressedAt: string;
 };
 
-function isActive(w: Window) {
+function notOver(w: Window) {
   return !w.endedAt && (!w.endsAt || new Date(w.endsAt) > new Date());
+}
+/** In effect right now (silencing alerts). */
+function isActive(w: Window) {
+  return notOver(w) && new Date(w.startsAt) <= new Date();
+}
+/** Planned for later: nothing is silenced until it starts. */
+function isScheduled(w: Window) {
+  return notOver(w) && new Date(w.startsAt) > new Date();
 }
 
 export default function MaintenanceSection() {
@@ -53,6 +61,7 @@ export default function MaintenanceSection() {
   const [targetId, setTargetId] = useState("");
   const [reason, setReason] = useState("");
   const [endsAt, setEndsAt] = useState("");
+  const [startsAt, setStartsAt] = useState("");
   const [error, setError] = useState("");
   const [endingWindowId, setEndingWindowId] = useState<string | null>(null);
   const [viewingSuppressions, setViewingSuppressions] = useState<Window | null>(null);
@@ -122,6 +131,7 @@ export default function MaintenanceSection() {
         scope,
         targetId,
         reason: reason.trim() || null,
+        startsAt: startsAt ? new Date(startsAt).toISOString() : null,
         endsAt: endsAt ? new Date(endsAt).toISOString() : null,
       }),
     });
@@ -134,6 +144,7 @@ export default function MaintenanceSection() {
     setTargetId("");
     setReason("");
     setEndsAt("");
+    setStartsAt("");
     refresh();
   }
 
@@ -155,7 +166,8 @@ export default function MaintenanceSection() {
   }
 
   const active = windows.filter(isActive);
-  const past = windows.filter((w) => !isActive(w));
+  const scheduled = windows.filter(isScheduled);
+  const past = windows.filter((w) => !notOver(w));
   const { page, setPage, pageSize, setPageSize, pageCount, pageItems, totalItems } = usePagination(windows);
 
   return (
@@ -218,8 +230,8 @@ export default function MaintenanceSection() {
           </div>
         </div>
         <div className="metric-tile">
-          <div className="label">Past Maintenance Windows</div>
-          <div className="value tabular">{past.length}</div>
+          <div className="label">Scheduled · Past Maintenance Windows</div>
+          <div className="value tabular">{scheduled.length} · {past.length}</div>
         </div>
       </div>
 
@@ -255,7 +267,7 @@ export default function MaintenanceSection() {
               {pageItems.map((w) => (
                 <TableRow key={w.id}>
                   <TableCell>
-                    <StatusBadge status={isActive(w) ? "warning" : "unknown"} label={isActive(w) ? "Active" : "Ended"} />
+                    <StatusBadge status={isActive(w) ? "warning" : isScheduled(w) ? "info" : "unknown"} label={isActive(w) ? "Active" : isScheduled(w) ? "Scheduled" : "Ended"} />
                   </TableCell>
                   <TableCell style={{ textTransform: "capitalize" }}>{w.scope}</TableCell>
                   <TableCell>
@@ -282,9 +294,9 @@ export default function MaintenanceSection() {
                     )}
                   </TableCell>
                   <TableCell>
-                    {isActive(w) && (
+                    {notOver(w) && (
                       <Button variant="secondary" size="sm" onClick={() => setEndingWindowId(w.id)}>
-                        End now
+                        {isScheduled(w) ? "Cancel" : "End now"}
                       </Button>
                     )}
                   </TableCell>
@@ -381,6 +393,13 @@ export default function MaintenanceSection() {
                       Manual End
                     </Button>
                   </div>
+                </div>
+
+                <div className="field">
+                  <Label>
+                    Starts at <span className="hint">(optional — leave blank to start now; a future time schedules the window)</span>
+                  </Label>
+                  <Input type="datetime-local" value={startsAt} onChange={(e) => setStartsAt(e.target.value)} />
                 </div>
 
                 <div className="field">

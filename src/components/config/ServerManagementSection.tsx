@@ -3,10 +3,13 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { OS_FAMILIES, OS_FAMILY_EMOJI, OS_FAMILY_SHORT, type OsFamily } from "@/lib/os-family";
+import { heartbeatAgeLabel } from "@/lib/status";
 import type { ServerDto } from "@/lib/api-types";
 import { api, type ServerCreateBody } from "@/lib/api-client";
 import { useLiveData } from "@/lib/useLiveData";
 import { DataTable, type Column, type FilterDef } from "@/components/DataTable";
+import { OsBadge } from "@/components/OsBadge";
 import { HostingTag, StatusTag, statusOptions } from "@/components/Badges";
 import { EnrollmentModal } from "@/components/EnrollmentModal";
 import { Modal } from "@/components/Modal";
@@ -23,9 +26,12 @@ export function ServerManagementSection() {
   const [values, setValues] = useState<ServerFormValues>(serverFormFrom());
   const [formError, setFormError] = useState("");
   const [saving, setSaving] = useState(false);
-  const [enrollment, setEnrollment] = useState<{ serverName: string; token: string; expiresAt: string } | null>(null);
+  const [enrollment, setEnrollment] = useState<{ serverName: string; token: string; expiresAt: string; osFamily: OsFamily | null } | null>(null);
   const [notice, setNotice] = useState<{ tone: "good" | "critical"; text: string } | null>(null);
   const [serverToRemove, setServerToRemove] = useState<ServerDto | null>(null);
+  const [view, setView] = useState<"cards" | "table">("cards");
+  const [osFilter, setOsFilter] = useState<OsFamily | "all" | "unset">("all");
+  const [query, setQuery] = useState("");
 
   function openAdd() {
     setValues(serverFormFrom());
@@ -39,10 +45,10 @@ export function ServerManagementSection() {
     setForm({ mode: "edit", server });
   }
 
-  async function enroll(server: Pick<ServerDto, "id" | "name">) {
+  async function enroll(server: Pick<ServerDto, "id" | "name" | "osFamily">) {
     try {
       const t = await api.createEnrollment(server.id);
-      setEnrollment({ serverName: server.name, token: t.token, expiresAt: t.expiresAt });
+      setEnrollment({ serverName: server.name, token: t.token, expiresAt: t.expiresAt, osFamily: server.osFamily });
     } catch (e) {
       setNotice({ tone: "critical", text: e instanceof Error ? e.message : "Could not create enrollment token." });
     }
@@ -60,6 +66,7 @@ export function ServerManagementSection() {
           displayName: values.displayName.trim(),
           hostname: values.hostname.trim(),
           hosting: values.hosting,
+          ...(values.osFamily ? { osFamily: values.osFamily } : {}),
           ...(aws ? { awsInstanceId: values.awsInstanceId.trim() || undefined, awsRegion: values.awsRegion.trim() || undefined } : {}),
         };
         const created = await api.createServer(body);
@@ -71,6 +78,7 @@ export function ServerManagementSection() {
           displayName: values.displayName.trim(),
           hostname: values.hostname.trim(),
           environment: values.hosting,
+          osFamily: values.osFamily || null,
           awsInstanceId: aws ? values.awsInstanceId.trim() || null : null,
           awsRegion: aws ? values.awsRegion.trim() || null : null,
         });
@@ -101,6 +109,17 @@ export function ServerManagementSection() {
   const onlineCount = data?.filter((s) => s.agentStatus === "connected").length ?? 0;
   const pendingCount = data?.filter((s) => s.agentStatus === "pending").length ?? 0;
 
+  const osCounts = new Map<string, number>();
+  for (const s of data ?? []) osCounts.set(s.osFamily ?? "unset", (osCounts.get(s.osFamily ?? "unset") ?? 0) + 1);
+  const needle = query.trim().toLowerCase();
+  const visible = (data ?? []).filter((s) =>
+    (osFilter === "all" || (s.osFamily ?? "unset") === osFilter) &&
+    (!needle || `${s.name} ${s.hostLabel} ${s.awsInstanceId ?? ""}`.toLowerCase().includes(needle)));
+  const chip = (active: boolean): React.CSSProperties => ({
+    display: "inline-flex", alignItems: "center", gap: 6, padding: "6px 12px", borderRadius: 999, fontSize: 12.5, fontWeight: 600, cursor: "pointer",
+    border: `1px solid ${active ? "var(--accent)" : "var(--border-strong)"}`, background: active ? "var(--accent-wash)" : "var(--surface-1)", color: active ? "var(--accent)" : "var(--text-secondary)",
+  });
+
   const columns: Column<ServerDto>[] = [
     {
       key: "name",
@@ -120,6 +139,12 @@ export function ServerManagementSection() {
       header: "Hosting",
       sortValue: (r) => r.environment,
       render: (r) => <HostingTag value={r.environment} />,
+    },
+    {
+      key: "os",
+      header: "OS",
+      sortValue: (r) => r.osFamily ?? "",
+      render: (r) => <OsBadge value={r.osFamily} />,
     },
     {
       key: "aws",
@@ -214,7 +239,76 @@ export function ServerManagementSection() {
         </div>
       )}
 
-      <DataTable
+      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+        <button type="button" style={chip(osFilter === "all")} onClick={() => setOsFilter("all")} aria-pressed={osFilter === "all"}>All <span className="muted">{data?.length ?? 0}</span></button>
+        {OS_FAMILIES.map((o) => (
+          <button key={o} type="button" style={chip(osFilter === o)} onClick={() => setOsFilter(o)} aria-pressed={osFilter === o}>
+            <span aria-hidden="true">{OS_FAMILY_EMOJI[o]}</span>{OS_FAMILY_SHORT[o]} <span className="muted">{osCounts.get(o) ?? 0}</span>
+          </button>
+        ))}
+        {(osCounts.get("unset") ?? 0) > 0 && (
+          <button type="button" style={chip(osFilter === "unset")} onClick={() => setOsFilter("unset")} aria-pressed={osFilter === "unset"}>❔ Not set <span className="muted">{osCounts.get("unset")}</span></button>
+        )}
+        <span style={{ marginLeft: "auto", display: "inline-flex", gap: 8, alignItems: "center" }}>
+          {view === "cards" && (
+            <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search servers…" aria-label="Search servers"
+              style={{ height: 32, padding: "0 10px", borderRadius: "var(--radius)", border: "1px solid var(--border-strong)", background: "var(--surface-1)", fontSize: 12.5, minWidth: 190 }} />
+          )}
+          <span role="group" aria-label="View" style={{ display: "inline-flex", border: "1px solid var(--border-strong)", borderRadius: "var(--radius)", overflow: "hidden" }}>
+            {(["cards", "table"] as const).map((v) => (
+              <button key={v} type="button" onClick={() => setView(v)} aria-pressed={view === v}
+                style={{ padding: "6px 12px", fontSize: 12.5, fontWeight: 600, cursor: "pointer", border: 0, background: view === v ? "var(--accent)" : "var(--surface-1)", color: view === v ? "var(--text-on-accent)" : "var(--text-secondary)" }}>
+                {v === "cards" ? "▦ Cards" : "☰ Table"}
+              </button>
+            ))}
+          </span>
+        </span>
+      </div>
+
+      {view === "cards" && (
+        data === null || data === undefined ? (
+          <p className="muted" role="status">{error ? "Could not load servers." : "Loading servers…"}</p>
+        ) : visible.length === 0 ? (
+          <div className="panel" style={{ padding: 32, textAlign: "center" }}>
+            <div aria-hidden="true" style={{ fontSize: 40 }}>🖥️</div>
+            <h3 style={{ margin: "8px 0 4px" }}>{data.length === 0 ? "No servers configured yet" : "No servers match"}</h3>
+            <p className="muted" style={{ margin: "0 0 14px" }}>{data.length === 0 ? "Add your first server to generate an agent enrollment token and install command." : "Try a different OS filter or search."}</p>
+            {data.length === 0 && <Button variant="primary" onClick={openAdd}>Add server</Button>}
+          </div>
+        ) : (
+          <div style={{ display: "grid", gap: 14, gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 300px), 1fr))" }}>
+            {visible.map((r) => (
+              <article key={r.id} style={{ display: "grid", gap: 12, padding: 16, background: "var(--surface-1)", border: "1px solid var(--border)", borderRadius: "var(--radius-lg)", boxShadow: "var(--shadow-card)", alignContent: "start" }}>
+                <header style={{ display: "flex", gap: 12, alignItems: "center" }}>
+                  <span aria-hidden="true" title={r.osFamily ? OS_FAMILY_SHORT[r.osFamily] : "OS not set"} style={{ flex: "none", width: 46, height: 46, display: "grid", placeItems: "center", fontSize: 24, borderRadius: 12, background: "var(--accent-wash)", border: "1px solid var(--accent-border)" }}>
+                    {r.osFamily ? OS_FAMILY_EMOJI[r.osFamily] : "🖥️"}
+                  </span>
+                  <span style={{ minWidth: 0, display: "grid" }}>
+                    <Link href={`/servers/${r.id}`} className="link-accent" style={{ fontWeight: 700, fontSize: 14.5, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.name}</Link>
+                    <span className="mono muted" style={{ fontSize: 11.5, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.hostLabel}</span>
+                  </span>
+                  <span style={{ marginLeft: "auto", flex: "none" }}><StatusTag kind="agent" value={r.agentStatus} /></span>
+                </header>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }}>
+                  <OsBadge value={r.osFamily} />
+                  <HostingTag value={r.environment} />
+                  <span className="muted" style={{ fontSize: 11.5, marginLeft: "auto" }}>♥ {heartbeatAgeLabel(r.heartbeatAgeSec)}</span>
+                </div>
+                {r.environment === "aws" && (
+                  <div className="mono muted" style={{ fontSize: 11.5 }}>☁️ {r.awsInstanceId ?? "–"} · {r.awsRegion ?? "–"}</div>
+                )}
+                <footer style={{ display: "flex", gap: 6, flexWrap: "wrap", paddingTop: 10, borderTop: "1px solid var(--hairline)" }}>
+                  <Button variant="secondary" size="sm" onClick={() => void enroll(r)}>🔑 Token</Button>
+                  <Button variant="secondary" size="sm" onClick={() => openEdit(r)}>✏️ Edit</Button>
+                  <Button variant="danger" size="sm" style={{ marginLeft: "auto" }} onClick={() => setServerToRemove(r)}>Remove</Button>
+                </footer>
+              </article>
+            ))}
+          </div>
+        )
+      )}
+
+      {view === "table" && <DataTable
         title="Configured Servers"
         rows={data}
         error={error}
@@ -236,7 +330,7 @@ export function ServerManagementSection() {
             Add server
           </Button>
         }
-      />
+      />}
 
       {form && (
         <Modal

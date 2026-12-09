@@ -15,6 +15,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
   const admin = await getCurrentAdmin();
   if (!admin) redirect("/login");
   if (admin.mustChangePassword) redirect("/change-password");
+  if ((admin as { mfaEnrollmentRequired?: boolean }).mfaEnrollmentRequired) redirect("/mfa-setup");
   // A wall-display account only ever sees the TV page.
   if (admin.role === "tv") redirect("/tv");
 

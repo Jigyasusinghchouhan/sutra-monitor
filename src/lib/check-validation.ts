@@ -1,3 +1,4 @@
+import { LAUNCHD_LABEL_RE, WINDOWS_SERVICE_NAME_RE } from "./host-inventory";
 import { validateResolvedTarget, validateTargetHost, validateTargetUrl } from "../../apps/worker/src/net-guard";
 
 /**
@@ -19,6 +20,9 @@ export const CONTAINER_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,254}$/;
 
 const HEADER_NAME_RE = /^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,100}$/;
 const FORBIDDEN_HEADERS = new Set(["host", "content-length", "transfer-encoding", "connection", "upgrade", "te", "trailer", "proxy-authorization", "proxy-connection", "keep-alive"]);
+/** Mirrors apps/worker/src/extra-probes.ts (the worker cannot import src/lib); a test keeps the two equal. */
+export const DNS_RECORD_TYPES = ["A", "AAAA", "CNAME", "MX", "NS", "TXT"] as const;
+const DOMAIN_RE = /^(?=.{1,253}$)([a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9_])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/;
 const STATUS_SPEC_RE = /^\d{3}(-\d{3})?(\s*,\s*\d{3}(-\d{3})?)*$/;
 
 type Result = { ok: true; config: Record<string, unknown> } | { ok: false; error: string };
@@ -36,6 +40,18 @@ export async function validateCheckConfig(checkType: string, input: unknown): Pr
     const unit = str(c.unit, 255);
     if (!unit || !UNIT_NAME_RE.test(unit)) return fail("Invalid systemd unit name.");
     return { ok: true, config: { unit } };
+  }
+
+  if (checkType === "windows_service") {
+    const service = str(c.service, 255);
+    if (!service || !WINDOWS_SERVICE_NAME_RE.test(service)) return fail("Invalid Windows service name (use the short service name, not the display name).");
+    return { ok: true, config: { service } };
+  }
+
+  if (checkType === "launchd_job") {
+    const label = str(c.label, 255);
+    if (!label || !LAUNCHD_LABEL_RE.test(label)) return fail("Invalid launchd job label.");
+    return { ok: true, config: { label } };
   }
 
   if (checkType === "docker_container") {
@@ -61,7 +77,57 @@ export async function validateCheckConfig(checkType: string, input: unknown): Pr
     if (/[\s/@?#]/.test(hostname)) return fail("Hostname must be a bare host name (no scheme, path or credentials).");
     const resolved = await validateResolvedTarget(hostname);
     if (!resolved.ok) return fail(resolved.error);
-    return { ok: true, config: { hostname, port } };
+    if (c.warnDays === undefined || c.warnDays === "") return { ok: true, config: { hostname, port } }; // worker default: 14 days
+    const warnDays = Number(c.warnDays);
+    if (!Number.isInteger(warnDays) || warnDays < 1 || warnDays > 90) return fail("Warn-before-expiry must be between 1 and 90 days.");
+    return { ok: true, config: { hostname, port, warnDays } };
+  }
+
+  if (checkType === "domain") {
+    const domain = str(c.domain, 253)?.trim().toLowerCase().replace(/\.$/, "");
+    if (!domain || !DOMAIN_RE.test(domain)) return fail("Enter a registrable domain name such as example.com.");
+    const host = validateTargetHost(domain);
+    if (!host.ok) return fail(host.error);
+    const warnDays = c.warnDays === undefined || c.warnDays === "" ? 30 : Number(c.warnDays);
+    if (!Number.isInteger(warnDays) || warnDays < 1 || warnDays > 365) return fail("Warn-before-expiry must be between 1 and 365 days.");
+    return { ok: true, config: { domain, warnDays } };
+  }
+
+  if (checkType === "dns") {
+    const hostname = str(c.hostname, 253)?.trim().toLowerCase();
+    if (!hostname || !DOMAIN_RE.test(hostname)) return fail("Enter a valid host name to resolve.");
+    const host = validateTargetHost(hostname);
+    if (!host.ok) return fail(host.error);
+    const recordType = c.recordType === undefined || c.recordType === "" ? "A" : String(c.recordType).toUpperCase();
+    if (!(DNS_RECORD_TYPES as readonly string[]).includes(recordType)) return fail("Record type must be one of " + DNS_RECORD_TYPES.join(", ") + ".");
+    const config: Record<string, unknown> = { hostname, recordType };
+    if (c.expected !== undefined && c.expected !== "") {
+      const expected = str(c.expected, 255)?.trim();
+      if (!expected || /[\r\n\0]/.test(expected)) return fail("Expected value is limited to 255 characters.");
+      config.expected = expected;
+    }
+    return { ok: true, config };
+  }
+
+  if (checkType === "tcp") {
+    const hostname = str(c.hostname, 253)?.trim();
+    const port = Number(c.port);
+    if (!hostname) return fail("A hostname or IP address is required.");
+    if (/[\s/@?#]/.test(hostname)) return fail("Hostname must be a bare host name (no scheme, path or credentials).");
+    if (!Number.isInteger(port) || port < 1 || port > 65535) return fail("Port must be between 1 and 65535.");
+    const host = validateTargetHost(hostname);
+    if (!host.ok) return fail(host.error);
+    const resolved = await validateResolvedTarget(hostname);
+    if (!resolved.ok) return fail(resolved.error);
+    const timeoutMs = c.timeoutMs === undefined ? 10_000 : Number(c.timeoutMs);
+    if (!Number.isInteger(timeoutMs) || timeoutMs < 1_000 || timeoutMs > 30_000) return fail("Timeout must be between 1000 and 30000 ms.");
+    return { ok: true, config: { hostname, port, timeoutMs } };
+  }
+
+  if (checkType === "heartbeat") {
+    const graceSec = c.graceSec === undefined || c.graceSec === "" ? 60 : Number(c.graceSec);
+    if (!Number.isInteger(graceSec) || graceSec < 0 || graceSec > 86_400) return fail("Grace period must be between 0 and 86400 seconds.");
+    return { ok: true, config: { graceSec } };
   }
 
   if (checkType === "website") {

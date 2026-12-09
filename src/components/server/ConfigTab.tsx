@@ -39,7 +39,7 @@ export function ConfigTab({ server, onChanged }: { server: ServerDto; onChanged:
   useEffect(() => {
     if (!data) return;
     setCfg(data);
-    setValues(serverFormFrom({ name: data.server.name, hostLabel: data.server.hostLabel, environment: data.server.environment, awsInstanceId: data.server.awsInstanceId, awsRegion: data.server.awsRegion }));
+    setValues(serverFormFrom({ name: data.server.name, hostLabel: data.server.hostLabel, environment: data.server.environment, awsInstanceId: data.server.awsInstanceId, awsRegion: data.server.awsRegion, osFamily: data.server.osFamily }));
     setIntervalSec(data.checkIntervalSec);
   }, [data]);
 
@@ -59,7 +59,7 @@ export function ConfigTab({ server, onChanged }: { server: ServerDto; onChanged:
   const aws = values.hosting === "aws";
   const saveDetails = (e: React.FormEvent) => {
     e.preventDefault();
-    void apply("details", { displayName: values.displayName.trim(), hostname: values.hostname.trim(), environment: values.hosting, awsInstanceId: aws ? values.awsInstanceId.trim() || null : null, awsRegion: aws ? values.awsRegion.trim() || null : null }, undefined, "Server details saved.");
+    void apply("details", { displayName: values.displayName.trim(), hostname: values.hostname.trim(), environment: values.hosting, awsInstanceId: aws ? values.awsInstanceId.trim() || null : null, awsRegion: aws ? values.awsRegion.trim() || null : null, osFamily: values.osFamily || null }, undefined, "Server details saved.");
   };
 
   const toggleMany = (items: Comp[], monitor: boolean, label: string) => {
@@ -130,7 +130,7 @@ export function ConfigTab({ server, onChanged }: { server: ServerDto; onChanged:
 
       <MonitoredComponents components={cfg?.components ?? null} busy={busy !== null} onToggle={toggleMany} />
 
-      {enrollment && <EnrollmentModal serverName={server.name} token={enrollment.token} expiresAt={enrollment.expiresAt} onClose={() => setEnrollment(null)} />}
+      {enrollment && <EnrollmentModal serverName={server.name} token={enrollment.token} expiresAt={enrollment.expiresAt} osFamily={server.osFamily} onClose={() => setEnrollment(null)} />}
     </div>
   );
 }

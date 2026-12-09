@@ -10,6 +10,8 @@ import { heartbeatAgeLabel } from "@/lib/status";
 import { RANK, dash, num, pct, pctTone, sumCounts } from "@/lib/ui-format";
 import { DataTable, type Column, type FilterDef, type FilterValues } from "@/components/DataTable";
 import { HealthIndicator } from "@/components/HealthIndicator";
+import type { OsFamily } from "@/lib/os-family";
+import { OsBadge } from "@/components/OsBadge";
 import { HostingTag, StatusTag, statusOptions } from "@/components/Badges";
 import { LiveIndicator } from "@/components/LiveIndicator";
 import { ServersSubnav } from "@/components/ServersSubnav";
@@ -37,7 +39,7 @@ export default function ServersPage() {
   const { data, error, reload, mode, lastUpdated, refreshing } = useLiveData(() => api.servers(), "servers");
   const isAdmin = useIsAdmin();
   const [serverToDelete, setServerToDelete] = useState<ServerDto | null>(null);
-  const [enrollment, setEnrollment] = useState<{ serverName: string; token: string; expiresAt: string } | null>(null);
+  const [enrollment, setEnrollment] = useState<{ serverName: string; token: string; expiresAt: string; osFamily: OsFamily | null } | null>(null);
   const [notice, setNotice] = useState<{ tone: "good" | "critical"; text: string } | null>(null);
   const [view, setViewState] = useState<"cards" | "table">("cards");
   const [filterValues, setFilterValues] = useState<FilterValues>({});
@@ -49,7 +51,7 @@ export default function ServersPage() {
   }
 
   async function enroll(server: ServerDto) {
-    try { const t = await api.createEnrollment(server.id); setEnrollment({ serverName: server.name, token: t.token, expiresAt: t.expiresAt }); }
+    try { const t = await api.createEnrollment(server.id); setEnrollment({ serverName: server.name, token: t.token, expiresAt: t.expiresAt, osFamily: server.osFamily }); }
     catch (e) { setNotice({ tone: "critical", text: e instanceof Error ? e.message : "Could not create enrollment token." }); }
   }
 
@@ -84,6 +86,7 @@ export default function ServersPage() {
   const columns: Column<ServerDto>[] = [
     { key: "name", header: "Server", sortValue: (r) => r.name, render: (r) => <><Link href={`/servers/${r.id}`} className="link-accent cell-title">{r.name}</Link><span className="cell-sub mono">{r.hostLabel}</span></> },
     { key: "hosting", header: "Hosting", sortValue: (r) => r.environment, render: (r) => <HostingTag value={r.environment} /> },
+    { key: "os", header: "OS", sortValue: (r) => r.osFamily ?? "", render: (r) => <OsBadge value={r.osFamily} /> },
     { key: "agent", header: "Agent", sortValue: (r) => RANK.agent[r.agentStatus], render: (r) => <StatusTag kind="agent" value={r.agentStatus} /> },
     { key: "health", header: "Health", sortValue: (r) => RANK.health[r.healthStatus], render: (r) => <HealthIndicator server={r} /> },
     { key: "hb", header: "Last heartbeat", sortValue: (r) => num(r.heartbeatAgeSec) === -1 ? null : r.heartbeatAgeSec, render: (r) => <span className="mono" title={r.lastHeartbeat ?? undefined}>{heartbeatAgeLabel(r.heartbeatAgeSec)}</span> },

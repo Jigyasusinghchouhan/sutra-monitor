@@ -11,7 +11,7 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
   const { id } = await params;
   const result = await db.query(
     `SELECT i.id, i.check_id AS "checkId", i.status, i.severity, i.summary,
-            i.opened_at AS "openedAt", i.acknowledged_at AS "acknowledgedAt", i.resolved_at AS "resolvedAt", i.escalated_at AS "escalatedAt", i.auto_resolved AS "autoResolved",
+            i.opened_at AS "openedAt", i.acknowledged_at AS "acknowledgedAt", i.resolved_at AS "resolvedAt", i.escalated_at AS "escalatedAt", i.auto_resolved AS "autoResolved", i.root_cause AS "rootCause",
             c.name AS "checkName", c.check_type AS "checkType", c.config - ARRAY['authPasswordCiphertext', 'authPassword', 'headers', 'body', 'authUsername'] AS config,
             s.id AS "serverId", s.display_name AS "serverName", s.hostname,
             ra.email AS "resolvedByEmail"

@@ -22,7 +22,6 @@ It watches:
 | PM2 processes (per user) | the agent |
 | Websites and SSL certificates | the **worker** probes them from the monitor host |
 | AWS EC2 / RDS | the worker syncs from AWS + CloudWatch |
-| Celery workers (Flower) | the read-only **flower-monitor** job |
 
 When something fails it opens an **incident**, sends a notification (Teams / email / dashboard / personal subscriptions),
 and shows how long it has been down. It can also restart a service, container or PM2 process from the UI (admins only).
@@ -34,7 +33,6 @@ and shows how long it has been down. It can also restart a service, container or
 ```
  agent (container or systemd, on each server) ──HTTPS──► nginx (TLS) ──► web (Next.js :3000, loopback) ──► PostgreSQL (RDS)
  website / SSL / AWS probes  ◄───────────────────────────────────────── worker (Node) ───────────────────► Teams / SMTP / Power Automate
- flower-monitor (Python, systemd timer, 1 min) ──► alert_state.json ──► read by web (read-only bind mount)
 ```
 
 | Component | Where | Runs as | Job |
@@ -42,9 +40,8 @@ and shows how long it has been down. It can also restart a service, container or
 | **web** | `src/` | Docker container `Sutra-prod-monitor-web-1` | Dashboard UI + REST API + SSE live stream + agent endpoints |
 | **worker** | `apps/worker/` | Docker container `Sutra-prod-monitor-worker-1` (same image as web) | Evaluates checks, opens/closes incidents, sends notifications, probes sites/SSL, syncs AWS, maintenance jobs |
 | **agent** | `apps/agent/` | A container (recommended) or a systemd service on each monitored server | Collects host/Docker/systemd/PM2 state, runs checks locally, executes restart/log requests |
-| **flower-monitor** | `apps/flower-monitor/` | systemd timer `flower-monitor-alert.timer` on the monitor host | Polls Flower instances, tracks Celery worker state, alerts. **Strictly read-only** |
 | **PostgreSQL** | AWS RDS | managed | All state. TLS verified with `certs/rds-global-bundle.pem` |
-| **nginx** | host | host service | TLS termination for `sutra.breezestay.in` (alias `app-infra.sutra.breezestay.in` kept for enrolled agents); the app listens on loopback only |
+| **nginx** | host | host service | TLS termination for `monitor.example.com` (alias `legacy.monitor.example.com` kept for enrolled agents); the app listens on loopback only |
 
 Key design choices:
 - **Agent-driven, pull-light.** Agents authenticate with a per-server credential and push heartbeats/results; the server never SSHes anywhere.
@@ -61,9 +58,8 @@ src/app/(tv)/tv        wall-display view                                  src/ap
 src/components/        UI (shadcn/ui "radix-vega" + Sutra tokens in src/app/globals.css)
 src/components/features/f01…f15   the 15 feature modules (see §6)
 src/lib/               business logic, SQL helpers, API client, hooks (pure helpers are unit-tested)
-apps/worker/src/       worker (index.ts = main loop; incidents, notifications, probes, maintenance, aws-sync, flower-sync)
+apps/worker/src/       worker (index.ts = main loop; incidents, notifications, probes, maintenance, aws-sync)
 apps/agent/src/        agent (index.ts, pm2.ts) + Dockerfile + docker-compose.yml + monitor-agent.service
-apps/flower-monitor/   Python Flower monitor + units + README + config.example.ini
 db/migrations/         numbered SQL migrations (001 … 043), applied by scripts/migrate.mjs
 scripts/               deploy.sh, migrate.mjs, backup-db.sh, restore-check.sh, push-agent.sh, install-agent.sh, …
 deploy/                nginx conf, systemd backup timer, journald conf (hardened configs — see §10)
@@ -88,11 +84,10 @@ Stack: **Next.js 16 (App Router, webpack builder)**, React 19, TypeScript, Tailw
 | **Incidents** `/incidents`, `/incidents/[id]` | Active / Acknowledged / Resolved / Deleted / Metrics (MTTA, MTTR) / Reports; acknowledge, resolve, escalate, post-mortems |
 | **Checks** `/checks/[id]` | One check's history and config |
 | **Websites** `/websites` | HTTP/SSL checks (added manually) |
-| **Celery Workers** `/celery-workers` | Flower instances and worker tables (auto-refreshing) |
 | **Notifications** `/notifications` | Delivery log and channel health |
 | **Configuration** `/configuration` | Tabs for monitoring, notifications, thresholds, maintenance windows, users, audit log |
 | **Profile / Change password** | Own account, personal alert preferences |
-| **TV** `/tv` | Single-screen NOC wall: fleet status, KPIs, 24 h trend, websites and Celery (left); every server as a live row, up to 30, with a last-24-hours health panel for small fleets (centre); failing checks grouped by server with NEW / ACK / SNOOZED marks and how long each has failed (right). Light or dark (`?theme=dark`, or the ☾ button) |
+| **TV** `/tv` | Single-screen NOC wall: fleet status, KPIs, 24 h trend, websites (left); every server as a live row, up to 30, with a last-24-hours health panel for small fleets (centre); failing checks grouped by server with NEW / ACK / SNOOZED marks and how long each has failed (right). Light or dark (`?theme=dark`, or the ☾ button) |
 | **Status** `/status` | Public status page (no login) |
 
 Live updates: the browser keeps one shared **SSE** stream (`/api/stream`) and refetches (debounced) on events, falling back to polling.
@@ -150,22 +145,22 @@ resource hot spots, public status page, maintenance windows.
 ## 8. Agents
 
 **Recommended: Docker-only, one command.** In the dashboard open a server's enrollment dialog (Add server, or Actions → enrollment token) and copy the
-**Docker (full)** command. It clears any previous agent + saved credential, pulls `jigyasuchouhan/monitor-agent:latest` (multi-arch), and starts it with
+**Docker (full)** command. It clears any previous agent + saved credential, pulls `jigyasusinghchouhan/monitor-agent:latest` (multi-arch), and starts it with
 host access so it can see **Docker, systemd and every user's PM2**, including the Restart/Logs buttons:
 
 ```
 sudo docker rm -f monitor-agent 2>/dev/null; sudo docker volume rm monitor-agent-data 2>/dev/null
 sudo docker run -d --pull always --name monitor-agent --restart unless-stopped \
   --pid=host --cap-add SYS_PTRACE --cap-add SYS_ADMIN --security-opt apparmor=unconfined \
-  -e MONITOR_URL="https://sutra.breezestay.in" -e MONITOR_ENROLLMENT_TOKEN="<token>" -e MONITOR_SYSTEMD_VIA_NSENTER=true \
+  -e MONITOR_URL="https://monitor.example.com" -e MONITOR_ENROLLMENT_TOKEN="<token>" -e MONITOR_SYSTEMD_VIA_NSENTER=true \
   -v /var/run/docker.sock:/var/run/docker.sock -v /:/hostfs:ro -v monitor-agent-data:/var/lib/monitor-agent \
-  jigyasuchouhan/monitor-agent:latest
+  jigyasusinghchouhan/monitor-agent:latest
 ```
 
 - The container is **root-equivalent on that host** (host PID namespace + `nsenter`; AppArmor must be relaxed on Ubuntu or `nsenter` fails). "Docker only" mode in the dialog drops host access (no systemd/PM2).
 - Tokens are **single-use** and expire in 15 minutes. After removing and re-adding a server you need a **new token and a fresh volume** (the command above does both); the agent also re-enrolls by itself when a fresh token is in its environment and its credential is rejected.
 - **Publishing the image** (this host is arm64, targets are amd64 → multi-arch build is mandatory, ~25 min emulated):
-  `docker buildx build --builder multiarch --platform linux/amd64,linux/arm64 -f apps/agent/Dockerfile -t jigyasuchouhan/monitor-agent:<ver> -t jigyasuchouhan/monitor-agent:latest --push .`
+  `docker buildx build --builder multiarch --platform linux/amd64,linux/arm64 -f apps/agent/Dockerfile -t jigyasusinghchouhan/monitor-agent:<ver> -t jigyasusinghchouhan/monitor-agent:latest --push .`
   Bump `AGENT_VERSION` in `apps/agent/src/index.ts` first; the Agents page shows what each host reports.
 - Alternatives: systemd install (`scripts/install-agent.sh`, `scripts/push-agent.sh user@host [--restart]`). The repo's `monitor-agent.service` allows PM2 (`ProtectHome=no` + 4 capabilities) — a deliberate trade-off.
 - Resilience built in: backoff on failures, cached check list during server blips, retried report-backs, credential rotation.
@@ -173,13 +168,9 @@ sudo docker run -d --pull always --name monitor-agent --restart unless-stopped \
 
 ---
 
-## 9. Flower monitor (Celery)
+## 9. (Removed) Flower / Celery monitor
 
-`apps/flower-monitor/` — a small Python job run every minute by `flower-monitor-alert.timer`. It reads `config.ini` (git-ignored; credentials inside),
-polls each Flower instance, checks the required workers and HTTP reachability, writes `alert_state.json`, and alerts (Teams/email) on state changes.
-- **Read-only:** no SSH, no stop/start/restart. It reports; humans fix.
-- **Add an instance:** add a `[section]` with `url`, `username`, `password`, `required_workers`, `environment` — it is picked up automatically within ~1 minute everywhere (monitor, worker, dashboard). No `instances =` edit needed.
-- The web container reads the folder through a read-only bind mount (`FLOWER_MONITOR_DIR`).
+The Celery/Flower monitor (`apps/flower-monitor/`, the `/celery-workers` page and `/api/flower`) was removed. Existing `celery_worker` checks in the database are left as-is (migrations are not edited); the UI and API no longer offer them.
 
 ---
 
@@ -200,13 +191,13 @@ Rollback: `IMAGE_TAG=<previous> docker compose up -d web worker`. Deploys restar
 **Configuration** is via environment (names only here; values live in `.env` / `.env.local`, both git-ignored):
 `DB_HOST/PORT/USERNAME/PASSWORD/DATABASE`, `DB_MAX_CONNECTION`, `DB_STATEMENT_TIMEOUT_MS`, `MONITOR_ENCRYPTION_KEY`, `NEXT_PUBLIC_APP_URL`, `MONITOR_ENV_NAME`,
 `MONITOR_AWS_REGIONS`, `MONITOR_TEAMS_WEBHOOK_URL`, `MONITOR_SMTP_*`, `MONITOR_POWER_AUTOMATE_URL`, `MONITOR_WORKER_INTERVAL_MS`, `MONITOR_CHECK_CONCURRENCY`,
-`RETENTION_*_DAYS`, `MONITOR_AGENT_OFFLINE_TIMEOUT_MS`, `MONITOR_MAX_AUTO_CHECKS_PER_SERVER`, `MONITOR_SESSION_*`, `MONITOR_DEADMAN_URL`, `FLOWER_MONITOR_DIR`.
+`RETENTION_*_DAYS`, `MONITOR_AGENT_OFFLINE_TIMEOUT_MS`, `MONITOR_MAX_AUTO_CHECKS_PER_SERVER`, `MONITOR_SESSION_*`, `MONITOR_DEADMAN_URL`.
 > **DB pool:** the web pool is `DB_MAX_CONNECTION` (now 10) and the worker's is `WORKER_DB_MAX_CONNECTION` (8). Docker Compose reads `${DB_MAX_CONNECTION}` from the **shell or `.env`** — *not* `.env.local` — so change it in `.env`, then `docker compose up -d --no-deps web`.
 > Keep the total below the RDS `max_connections`.
 
 **Backups & DR:** `scripts/backup-db.sh` (pre-deploy dumps in `~/backups`), `scripts/restore-check.sh`, `deploy/systemd/monitor-backup.*` timer (not installed yet). See `docs/RUNBOOK.md` §3–4.
 
-**Worker loop:** every `MONITOR_WORKER_INTERVAL_MS` (5 s) it runs the check cycle; separate maintenance tasks handle partitions, retention, hourly rollups and the dead-man ping; an external sync covers AWS and Flower.
+**Worker loop:** every `MONITOR_WORKER_INTERVAL_MS` (5 s) it runs the check cycle; separate maintenance tasks handle partitions, retention, hourly rollups and the dead-man ping; an external sync covers AWS.
 
 ---
 
@@ -219,7 +210,6 @@ Rollback: `IMAGE_TAG=<previous> docker compose up -d web worker`. Deploys restar
 - **Compose env:** `environment:` entries override `env_file`; interpolation comes from the shell and `.env` only (see DB pool note).
 - **Docker image arch:** building on this arm64 host without buildx multi-arch publishes an arm64-only image that amd64 servers cannot pull.
 - **`node_modules` must never be tracked** (a committed symlink once broke the host). `.gitignore` has both `node_modules/` and `node_modules`.
-- **Don't change `flower_report`-style tooling to take actions.** Flower monitoring is read-only by decision.
 - **Next.js here is non-standard** — read its bundled docs before touching framework-level code.
 
 ---
@@ -227,8 +217,8 @@ Rollback: `IMAGE_TAG=<previous> docker compose up -d web worker`. Deploys restar
 ## 12. Current state and open items
 
 - Production runs the latest `main`; migrations through **042** are applied (042 = partial index that stops the "down since" query timing out for long-failing checks).
-- Servers monitored: the monitor host itself plus two on-prem staging servers (all on agent 0.4.x). Flower instances: stage1, stage4, stage6.
-- **Open:** rotate credentials that were exposed during support sessions (AWS SES key and healthcheck ping URL from the Flower config, Bitbucket password) ·
+- Servers monitored: the monitor host itself plus two on-prem staging servers (all on agent 0.4.x).
+- **Open:** rotate credentials that were exposed during support sessions (AWS SES key and healthcheck ping URL from the old Flower config, Bitbucket password) ·
   triage ~120 stale open incidents from early October · bound the "latest result per check" queries and add a session cache / single SSE poller for 20+ servers ·
   upgrade `next` to 16.4.x after testing · install the hardened nginx config, backup/watchdog timers and run a restore test · drop the old `check_results_legacy` table ·
   finish two paused features (agent-credential revoke UI, system-alerts view).
@@ -247,4 +237,3 @@ Rollback: `IMAGE_TAG=<previous> docker compose up -d web worker`. Deploys restar
 | `docs/FEATURES_PLAN.md` | F01–F15 specs |
 | `docs/IMPLEMENTATION_RECORD.md` | What the hardening effort changed and how it was verified |
 | `docs/agent-install.md` | Agent installation details |
-| `apps/flower-monitor/README.md` | Flower monitor install and config |

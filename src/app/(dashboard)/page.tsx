@@ -12,8 +12,7 @@ import { PIPELINE_LEVEL, ageFromIso, CATEGORY_LABEL, fmtDateTime } from "@/lib/u
 import { EVENT_META, dayBuckets, dayBucketsBySeverity, meanSeries } from "@/lib/ui-activity";
 import { CheckDownFor, DownFor } from "@/components/features/f03-downfor";
 import { FleetMood } from "@/components/FleetMood";
-import { WebsiteCeleryStatus } from "@/components/WebsiteCeleryStatus";
-import { isCeleryDown, loadCelery } from "@/lib/celery-client";
+import { WebsiteStatus } from "@/components/WebsiteStatus";
 import { useNow } from "@/components/features/f08-tv/useTvClock";
 import { HealthPopover } from "@/components/HealthIndicator";
 import { HostingTag, StatusTag } from "@/components/Badges";
@@ -65,7 +64,6 @@ export default function DashboardPage() {
   const servers = useLiveData(() => api.servers(), "servers");
   const incidents = useLiveData(() => api.incidents(), "incidents");
   const websites = useLiveData(() => api.websitesSummary(), "websites-summary");
-  const celery = useLiveData(loadCelery, "celery-status");
   const clock = useNow(30_000);
   const uptime = useLiveData(() => legacyGet<UptimeOverview>("/uptime"), "uptime", false);
   const activity = useActivity(24);
@@ -176,10 +174,10 @@ export default function DashboardPage() {
       <FleetMood input={{
         loaded: !!s, servers: s?.servers.total ?? 0, unhealthyServers: s?.servers.unhealthy ?? 0, openIncidents: s?.incidents.open ?? 0, criticalIncidents: s?.incidents.critical ?? 0,
         failingChecks: s?.checks.failing ?? 0, agentsOffline: s?.agents.offline ?? 0, agentsStale: s?.agents.stale ?? 0,
-        websitesDown: websites.data ? websites.data.down : null, websitesTotal: websites.data?.total ?? 0, celeryDown: celery.data ? celery.data.filter(isCeleryDown).length : null, monitoringOk: !s || s.pipeline.status === "ok",
+        websitesDown: websites.data ? websites.data.down : null, websitesTotal: websites.data?.total ?? 0, monitoringOk: !s || s.pipeline.status === "ok",
       }} />
 
-      <WebsiteCeleryStatus websites={websites.data} celery={celery.data} now={clock} onlyProblems />
+      <WebsiteStatus websites={websites.data} now={clock} onlyProblems />
 
       {/* Fleet health hero card */}
       <section className={`hero hero-${heroTone}`} aria-label="Fleet health">

@@ -13,7 +13,7 @@ const SELECT_FIELDS = `smtp_port AS "smtpPort", smtp_secure AS "smtpSecure", smt
   power_automate_url_ciphertext IS NOT NULL AS "powerAutomateConfigured",
   escalation_teams_webhook_ciphertext IS NOT NULL AS "escalationConfigured", escalation_after_minutes AS "escalationAfterMinutes",
   notification_repeat_minutes AS "notificationRepeatMinutes", flapping_cooldown_minutes AS "flappingCooldownMinutes",
-  power_automate_enabled AS "powerAutomateEnabled", escalation_enabled AS "escalationEnabled"`;
+  power_automate_enabled AS "powerAutomateEnabled", escalation_enabled AS "escalationEnabled", group_window_seconds AS "groupWindowSeconds"`;
 
 export async function GET() {
   const authz = await authorize("settings:manage"); if ("error" in authz) return authz.error;
@@ -21,7 +21,7 @@ export async function GET() {
   return NextResponse.json({
     settings: result.rows[0] ?? {
       smtpPort: 587, smtpSecure: false, teamsConfigured: false, smtpConfigured: false, smtpToConfigured: false, powerAutomateConfigured: false,
-      escalationConfigured: false, escalationAfterMinutes: 15, notificationRepeatMinutes: 0, flappingCooldownMinutes: 0, powerAutomateEnabled: true, escalationEnabled: true,
+      escalationConfigured: false, escalationAfterMinutes: 15, notificationRepeatMinutes: 0, flappingCooldownMinutes: 0, powerAutomateEnabled: true, escalationEnabled: true, groupWindowSeconds: 0,
     },
   });
 }

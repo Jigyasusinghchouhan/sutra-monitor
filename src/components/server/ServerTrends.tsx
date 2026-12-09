@@ -7,7 +7,7 @@ import { UptimeBar } from "@/components/features/f05-uptime-strip/UptimeStrip";
 import { TrendChart } from "@/components/viz";
 
 const TONE_COLOR: Record<UptimeTone, string> = { good: "var(--good)", warning: "var(--warning)", critical: "var(--critical)", unknown: "var(--surface-3)" };
-const fmtDay = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+const fmtDay = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric" });
 
 /** Server-wide 24 h health strip, response-time trend and 30-day uptime heatmap, all from the hourly rollups. */
 export function ServerTrends({ serverId }: { serverId: string }) {

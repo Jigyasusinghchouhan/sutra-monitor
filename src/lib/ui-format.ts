@@ -105,4 +105,4 @@ export const RANK = {
   notification: { failed: 0, retrying: 1, pending: 2, skipped: 3, sent: 4 } as Record<string, number>,
 };
 
-export const CHANNEL_LABEL: Record<string, string> = { teams: "Microsoft Teams", smtp: "Email", power_automate: "Power Automate" };
+export const CHANNEL_LABEL: Record<string, string> = { teams: "Microsoft Teams", smtp: "Email", power_automate: "Power Automate", slack: "Slack", teams_webhook: "Microsoft Teams (webhook)", pagerduty: "PagerDuty", webhook: "Signed webhook", google_chat: "Google Chat", email: "Email (recipient list)" };

@@ -4,6 +4,7 @@ import { authorize } from "@/lib/authz";
 import { logAudit } from "@/lib/audit";
 import { encryptSecret } from "@/lib/secrets";
 import { validateCheckConfig } from "@/lib/check-validation";
+import { parseReliability, RELIABILITY_COLUMNS } from "@/lib/check-reliability";
 
 export const runtime = "nodejs";
 
@@ -52,6 +53,13 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     updates.push(`recovery_threshold = $${values.length}`);
   }
 
+  const reliability = parseReliability(body);
+  if (!reliability.ok) return NextResponse.json({ error: reliability.error }, { status: 400 });
+  for (const [key, value] of Object.entries(reliability.values)) {
+    values.push(value);
+    updates.push(`${RELIABILITY_COLUMNS[key as keyof typeof RELIABILITY_COLUMNS]} = $${values.length}`);
+  }
+
   if (body?.enabled !== undefined) {
     values.push(Boolean(body.enabled));
     updates.push(`enabled = $${values.length}`);
@@ -92,7 +100,8 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     `UPDATE checks SET ${updates.join(", ")} WHERE id = $1 AND archived_at IS NULL
      RETURNING id, check_type AS "checkType", name, server_id AS "serverId", config,
        interval_sec AS "intervalSec", failure_threshold AS "failureThreshold",
-       recovery_threshold AS "recoveryThreshold", severity, enabled, is_public AS "isPublic"`,
+       recovery_threshold AS "recoveryThreshold", severity, enabled, is_public AS "isPublic",
+       retry_interval_sec AS "retryIntervalSec", confirmations, flap_cooldown_minutes AS "flapCooldownMinutes"`,
     values,
   );
   if (result.rowCount !== 1) return NextResponse.json({ error: "Check not found." }, { status: 404 });

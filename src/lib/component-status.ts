@@ -75,8 +75,14 @@ export function healthReason(checkType: string, component: string, state: { stat
     case "systemd_timer": return `${capitalize(component.replace(/\.timer$/, ""))} timer is ${verb("failing")}`;
     case "docker_container": return `Docker container ${component} is ${verb("failing")}`;
     case "pm2_process": return `PM2 process ${component} is ${verb("failing")}`;
+    case "windows_service": return `Windows service ${component} is ${verb("failing")}`;
+    case "launchd_job": return `launchd job ${component} is ${verb("failing")}`;
     case "website": return `Website ${component} is down`;
     case "ssl": return `SSL certificate for ${component} has a problem`;
+    case "domain": return `Domain ${component} is expiring or its registration lookup is failing`;
+    case "dns": return `DNS resolution for ${component} is failing`;
+    case "tcp": return `TCP port ${component} is unreachable`;
+    case "heartbeat": return `${component} missed its expected check-in`;
     default: return `${component} is failing`;
   }
 }

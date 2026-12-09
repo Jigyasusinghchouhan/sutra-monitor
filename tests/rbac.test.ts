@@ -15,18 +15,21 @@ function routeFiles(dir: string): string[] {
     return statSync(full).isDirectory() ? routeFiles(full) : name === "route.ts" ? [full] : [];
   });
 }
-const routes = routeFiles(API_ROOT).map((file) => ({ file, rel: relative(API_ROOT, file), src: readFileSync(file, "utf8") }));
+const routes = routeFiles(API_ROOT).map((file) => ({ file, rel: relative(API_ROOT, file).replaceAll("\\", "/"), src: readFileSync(file, "utf8") }));
 
 // Routes that are intentionally NOT session-authorized, with the reason each is safe.
 const PUBLIC: Record<string, string> = {
   "health/route.ts": "liveness only, no data",
   "ready/route.ts": "pass/fail per dependency, no detail",
   "status/route.ts": "public status page: rate-limited, cached, public checks only",
+  "status/[slug]/route.ts": "public per-page status JSON: rate-limited, cached, published pages only, admin-chosen display names only",
   "auth/login/route.ts": "credential exchange, throttled",
   "auth/logout/route.ts": "only deletes the caller's own session",
+  "auth/mfa/route.ts": "login step 2: needs the short-lived mfa_pending cookie + a valid TOTP/recovery code; throttled and attempt-limited",
   "auth/bootstrap/route.ts": "closed unless MONITOR_BOOTSTRAP_TOKEN; first-admin only",
   "kiosk/enter/route.ts": "exchanges a revocable kiosk key for a READ-ONLY viewer session; rate-limited, wrong key = 401",
   "contact/route.ts": "public contact form: per-IP rate-limited, honeypot, server-side validation, sends only when SMTP is configured, no data read",
+  "heartbeat/[token]/route.ts": "cron check-in: the unguessable per-check token is the credential (SHA-256 stored); per-IP rate-limited, unknown token = 404, only bumps last_ping_at",
   "kiosk/renew/route.ts": "renews a read-only session from the httpOnly kiosk cookie; rate-limited, revoked key falls back to /login",
 };
 const isAgentRoute = (rel: string) => rel.startsWith("agent/");
@@ -59,6 +62,7 @@ describe("every API route is protected", () => {
         if (!perm) continue; // delegated helper (e.g. requireAdmin -> users:manage), covered above
         if (route.rel === "auth/change-password/route.ts") { expect(perm).toBe("session"); continue; }
         if (route.rel.startsWith("saved-views/")) { expect(perm).toBe("session"); continue; } // F10: personal views, scoped to the caller's admin id
+        if (route.rel === "me/mfa/route.ts") { expect(perm).toBe("session"); continue; } // own MFA enrollment only (keyed by session id)
         if (route.rel === "me/alert-preferences/route.ts") { expect(perm).toBe("session"); continue; } // F14: the caller's OWN preferences only (keyed by session id)
         if (route.rel === "aws/route.ts") continue; // POST only carries the region list for a read-only query (regions are validated)
         expect(["monitoring:read", "session"]).not.toContain(perm);
@@ -143,7 +147,7 @@ describe("state changes are audited", () => {
     "aws/route.ts:POST",                  // read-only query carried in a POST body
   ]);
   for (const route of routes) {
-    if (PUBLIC[route.rel] && route.rel !== "auth/login/route.ts" && route.rel !== "auth/bootstrap/route.ts") continue;
+    if (PUBLIC[route.rel] && route.rel !== "auth/login/route.ts" && route.rel !== "auth/mfa/route.ts" && route.rel !== "auth/bootstrap/route.ts") continue;
     if (isAgentRoute(route.rel)) continue;
     for (const block of route.src.split(/export async function /).slice(1)) {
       const method = block.slice(0, block.indexOf("("));

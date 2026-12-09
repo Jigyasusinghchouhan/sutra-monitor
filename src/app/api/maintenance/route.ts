@@ -42,13 +42,21 @@ export async function POST(request: NextRequest) {
   if (endsAt && Number.isNaN(Date.parse(endsAt))) {
     return NextResponse.json({ error: "Invalid end time." }, { status: 400 });
   }
+  // Optional scheduled start (a future window silences nothing until it begins); omitted = starts now.
+  const startsAt = typeof body?.startsAt === "string" && body.startsAt ? body.startsAt : null;
+  if (startsAt && Number.isNaN(Date.parse(startsAt))) {
+    return NextResponse.json({ error: "Invalid start time." }, { status: 400 });
+  }
+  if (endsAt && Date.parse(endsAt) <= (startsAt ? Date.parse(startsAt) : Date.now())) {
+    return NextResponse.json({ error: "The end time must be after the start time." }, { status: 400 });
+  }
 
   const result = await db.query(
-    `INSERT INTO maintenance_windows (scope, server_id, check_id, reason, ends_at, created_by)
-     VALUES ($1, $2, $3, $4, $5, $6)
+    `INSERT INTO maintenance_windows (scope, server_id, check_id, reason, starts_at, ends_at, created_by)
+     VALUES ($1, $2, $3, $4, COALESCE($5::timestamptz, now()), $6, $7)
      RETURNING id`,
-    [scope, scope === "server" ? targetId : null, scope === "check" ? targetId : null, reason, endsAt, admin.id],
+    [scope, scope === "server" ? targetId : null, scope === "check" ? targetId : null, reason, startsAt, endsAt, admin.id],
   );
-  await logAudit({ actorId: admin.id, action: "maintenance.create", targetType: "maintenance_window", targetId: result.rows[0].id, detail: { scope, targetId, reason } });
+  await logAudit({ actorId: admin.id, action: "maintenance.create", targetType: "maintenance_window", targetId: result.rows[0].id, detail: { scope, targetId, reason, startsAt, endsAt } });
   return NextResponse.json({ id: result.rows[0].id }, { status: 201 });
 }

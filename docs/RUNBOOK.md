@@ -26,7 +26,7 @@ rollups would scan the whole unpartitioned results table every minute. So the or
 
 | Step | Command | Effect |
 |---|---|---|
-| nginx | The live site is a **regular file** `/etc/nginx/sites-enabled/app-infra.sutra.breezestay.in` (not a symlink): back it up, replace it with `deploy/nginx/sutra.breezestay.in.conf` (serves sutra.breezestay.in + the app-infra alias; see "Production domain cutover"), put `deploy/nginx/00-monitor-limits.conf` in `/etc/nginx/conf.d/`, then `sudo nginx -t && sudo systemctl reload nginx`. Shared server: the limits file only declares zones; status codes are set inside our server block. TLS key must be `root:root 0600` (done). | HSTS, rate limits, request limits. Reload only. |
+| nginx | The live site is a **regular file** `/etc/nginx/sites-enabled/legacy.monitor.example.com` (not a symlink): back it up, replace it with `deploy/nginx/monitor.example.com.conf` (serves monitor.example.com + the app-infra alias; see "Production domain cutover"), put `deploy/nginx/00-monitor-limits.conf` in `/etc/nginx/conf.d/`, then `sudo nginx -t && sudo systemctl reload nginx`. Shared server: the limits file only declares zones; status codes are set inside our server block. TLS key must be `root:root 0600` (done). | HSTS, rate limits, request limits. Reload only. |
 | agent | `scripts/deploy-agent.sh` (stages) then `sudo systemctl restart monitor-agent` (or `--restart`). **Web first.** Before restarting, test the sandbox: `systemd-run --wait --pipe -p NoNewPrivileges=true -p CapabilityBoundingSet= … /opt/monitor-agent/bin/node -e …` (see the property list in the unit). Watch `journalctl -u monitor-agent` for `credential_rotated` and absence of 401s. | Hardened unit, root-owned node. The live credential (no expiry) rotates on first heartbeat. |
 | watchdog | `scripts/watchdog/install.sh`; put `WATCHDOG_WEBHOOK_URL=` (and `WATCHDOG_BACKUP_MANIFEST=/home/ubuntu/backups/backup-manifest.log`) in `/etc/monitor-watchdog.env` | Independent alarm. |
 | backups | copy `deploy/systemd/monitor-backup.*` to `/etc/systemd/system/`, `systemctl enable --now monitor-backup.timer` | Daily 02:30 logical backup (14 kept). |
@@ -93,7 +93,7 @@ Both run from this repo on any machine that can SSH to the target (needs Node 20
 
 **Add a server** — create it in the dashboard (Servers -> Add server) and copy its one-time enrollment token, then:
 ```
-MONITOR_URL=https://sutra.breezestay.in MONITOR_ENROLLMENT_TOKEN=<token> scripts/push-agent.sh user@host
+MONITOR_URL=https://monitor.example.com MONITOR_ENROLLMENT_TOKEN=<token> scripts/push-agent.sh user@host
 ```
 The agent starts, enrols, and deletes the token from its env file. Repeat for each server. A lost or revoked credential
 (the Agents page shows `heartbeat returned 401`) needs a fresh token for that server, same command.
@@ -115,27 +115,27 @@ One container monitors everything on the host: Docker, systemd services/timers a
 Restart/Logs buttons. It is root-equivalent on that host (host PID namespace + SYS_ADMIN/SYS_PTRACE, needed to reach the host's
 systemd and PM2); remove `pid`, `cap_add` and `MONITOR_SYSTEMD_VIA_NSENTER` from `apps/agent/docker-compose.yml` for Docker-only monitoring.
 
-**Publish the image** (from a machine logged in to Docker Hub as `jigyasuchouhan`; version = `AGENT_VERSION` in `apps/agent/src/index.ts`):
+**Publish the image** (from a machine logged in to Docker Hub as `jigyasusinghchouhan`; version = `AGENT_VERSION` in `apps/agent/src/index.ts`):
 ```
-docker build -f apps/agent/Dockerfile -t jigyasuchouhan/monitor-agent:0.4.1 -t jigyasuchouhan/monitor-agent:latest .
-docker push jigyasuchouhan/monitor-agent:0.4.1 && docker push jigyasuchouhan/monitor-agent:latest
+docker build -f apps/agent/Dockerfile -t jigyasusinghchouhan/monitor-agent:0.4.1 -t jigyasusinghchouhan/monitor-agent:latest .
+docker push jigyasusinghchouhan/monitor-agent:0.4.1 && docker push jigyasusinghchouhan/monitor-agent:latest
 ```
-(No registry access from the target? `docker save jigyasuchouhan/monitor-agent:0.4.1 | ssh user@host docker load`.)
+(No registry access from the target? `docker save jigyasusinghchouhan/monitor-agent:0.4.1 | ssh user@host docker load`.)
 
 **New or re-created server** — create it in the dashboard first and copy its NEW one-time token. On the target, with only
 `apps/agent/docker-compose.yml` in a folder (use `sudo` if your user is not in the docker group):
 ```
 docker compose down -v 2>/dev/null          # drops any old container AND its stale credential volume
-MONITOR_URL=https://sutra.breezestay.in MONITOR_ENROLLMENT_TOKEN=<token> docker compose up -d
+MONITOR_URL=https://monitor.example.com MONITOR_ENROLLMENT_TOKEN=<token> docker compose up -d
 docker logs -f monitor-agent
 ```
 Same thing without the compose file, as a single `docker run`:
 ```
 docker rm -f monitor-agent; docker volume rm monitor-agent-data
 docker run -d --pull always --name monitor-agent --restart unless-stopped --pid=host --cap-add SYS_PTRACE --cap-add SYS_ADMIN --security-opt apparmor=unconfined \
-  -e MONITOR_URL=https://sutra.breezestay.in -e MONITOR_ENROLLMENT_TOKEN=<token> -e MONITOR_SYSTEMD_VIA_NSENTER=true \
+  -e MONITOR_URL=https://monitor.example.com -e MONITOR_ENROLLMENT_TOKEN=<token> -e MONITOR_SYSTEMD_VIA_NSENTER=true \
   -v /var/run/docker.sock:/var/run/docker.sock -v /:/hostfs:ro -v monitor-agent-data:/var/lib/monitor-agent \
-  jigyasuchouhan/monitor-agent:latest
+  jigyasusinghchouhan/monitor-agent:latest
 ```
 
 **Update an agent:** `docker compose pull && docker compose up -d` (the saved credential is kept; no new token needed).
@@ -144,25 +144,25 @@ Remove a systemd agent first if one exists: `sudo systemctl disable --now monito
 
 ## TV wall (NOC display)
 
-`/tv` is a single-screen wall: fleet status + trends + websites + Celery, every server (up to 30), and failing checks grouped by server.
+`/tv` is a single-screen wall: fleet status + trends + websites, every server (up to 30), and failing checks grouped by server.
 - **Unattended screen:** Configuration → Users → TV kiosk → *Create key* (one per TV), copy the link once, open it on the TV and bookmark it.
   The TV signs in read-only and renews itself; **Revoke** that row to cut a TV off. Don't use an admin login on a wall.
 - **Theme:** `/tv?theme=dark` (remembered) or the ☾/☀ button. NEW = started failing in the last hour; ACK / SNOOZED = someone already handled it.
 - **Agent version warning** compares each agent to the newest version in the fleet; update outdated ones (see "Agents" above).
 
-## Production domain cutover: sutra.breezestay.in
+## Production domain cutover: monitor.example.com
 
 **STATUS: NOT YET APPLIED / NOT VERIFIED.** The repo is prepared (compose default, `.env.example`, nginx config, docs); nothing below has been done or checked against DNS, TLS or the server. `nslookup` from the dev machine returned no records for either name (no usable resolver/network), so no DNS fact is known.
 
-Primary: `https://sutra.breezestay.in`. Alias kept: `app-infra.sutra.breezestay.in` (enrolled agents use it as `MONITOR_URL`; remove only after all agents are re-pointed). The email-domain allow-list `sutra.breezestay.in` is an account policy, not a hostname; do not change it. Cookies stay host-only (no Domain), so users log in again on the new host.
+Primary: `https://monitor.example.com`. Alias kept: `legacy.monitor.example.com` (enrolled agents use it as `MONITOR_URL`; remove only after all agents are re-pointed). The email-domain allow-list `monitor.example.com` is an account policy, not a hostname; do not change it. Cookies stay host-only (no Domain), so users log in again on the new host.
 
-1. **DNS.** Create `sutra.breezestay.in` as an A (or CNAME) record with the same target as `app-infra.sutra.breezestay.in`; the target is not in the repo, so look it up: `dig +short app-infra.sutra.breezestay.in` / `nslookup app-infra.sutra.breezestay.in`. Verify: `dig +short sutra.breezestay.in` returns the same value.
-2. **Certificate SAN.** On the server: `openssl x509 -in /etc/nginx/cert/Sutra_bundle.pem -noout -ext subjectAltName`. It must list `sutra.breezestay.in` explicitly (a wildcard `*.sutra.breezestay.in` does NOT cover `sutra.breezestay.in` itself; `*.breezestay.in` would) and `app-infra.sutra.breezestay.in` (explicit or via `*.sutra.breezestay.in`). If missing, reissue before continuing.
-3. **nginx.** Back up the live file, copy `deploy/nginx/sutra.breezestay.in.conf` into place (and `00-monitor-limits.conf` into `conf.d/`), then `sudo nginx -t && sudo systemctl reload nginx`.
-4. **App URL.** Set `NEXT_PUBLIC_APP_URL=https://sutra.breezestay.in` in `.env.local` (the compose default now matches) and redeploy **web and worker** (`docker compose up -d web worker`): the CSRF host allow-list in `src/proxy.ts`, kiosk links and worker email links read it. It is read at runtime (no Dockerfile ARG), so no image rebuild is needed for the value itself.
+1. **DNS.** Create `monitor.example.com` as an A (or CNAME) record with the same target as `legacy.monitor.example.com`; the target is not in the repo, so look it up: `dig +short legacy.monitor.example.com` / `nslookup legacy.monitor.example.com`. Verify: `dig +short monitor.example.com` returns the same value.
+2. **Certificate SAN.** On the server: `openssl x509 -in /etc/nginx/cert/monitor_bundle.pem -noout -ext subjectAltName`. It must list `monitor.example.com` explicitly (a wildcard `*.example.com` does NOT cover `monitor.example.com` itself; `*.breezestay.in` would) and `legacy.monitor.example.com` (explicit or via `*.example.com`). If missing, reissue before continuing.
+3. **nginx.** Back up the live file, copy `deploy/nginx/monitor.example.com.conf` into place (and `00-monitor-limits.conf` into `conf.d/`), then `sudo nginx -t && sudo systemctl reload nginx`.
+4. **App URL.** Set `NEXT_PUBLIC_APP_URL=https://monitor.example.com` in `.env.local` (the compose default now matches) and redeploy **web and worker** (`docker compose up -d web worker`): the CSRF host allow-list in `src/proxy.ts`, kiosk links and worker email links read it. It is read at runtime (no Dockerfile ARG), so no image rebuild is needed for the value itself.
 5. **Verify.**
-   - `curl -I http://sutra.breezestay.in` and `curl -I http://app-infra.sutra.breezestay.in` -> 301 to the https URL of the same host.
-   - `curl -I https://sutra.breezestay.in` -> 200/302, with `Strict-Transport-Security` (no includeSubDomains), `X-Frame-Options`, `X-Content-Type-Options`; `curl -I https://app-infra.sutra.breezestay.in` still works.
-   - Login at the new URL; in browser devtools the session cookie is `Secure`, `HttpOnly`, `SameSite=Lax`, host `sutra.breezestay.in`, no Domain. Logout clears it; login POSTs succeed (no CSRF 403).
+   - `curl -I http://monitor.example.com` and `curl -I http://legacy.monitor.example.com` -> 301 to the https URL of the same host.
+   - `curl -I https://monitor.example.com` -> 200/302, with `Strict-Transport-Security` (no includeSubDomains), `X-Frame-Options`, `X-Content-Type-Options`; `curl -I https://legacy.monitor.example.com` still works.
+   - Login at the new URL; in browser devtools the session cookie is `Secure`, `HttpOnly`, `SameSite=Lax`, host `monitor.example.com`, no Domain. Logout clears it; login POSTs succeed (no CSRF 403).
    - An already-enrolled agent still heartbeats against the old host.
 6. **Later:** re-point agents to the new `MONITOR_URL`, then drop the alias from `server_name`.

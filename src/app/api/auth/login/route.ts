@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { burnPasswordCheck, isLoginRateLimited, recordLoginAttempt, sessionCookie, sessionCookieOptions, startSession, verifyPassword } from "@/lib/auth";
 import { clientIp } from "@/lib/rate-limit";
 import { logAudit } from "@/lib/audit";
+import { createPending, hasMfa, MFA_PENDING_COOKIE } from "@/lib/mfa";
 
 export const runtime = "nodejs";
 
@@ -23,12 +24,22 @@ export async function POST(request: NextRequest) {
   if (!admin || !admin.is_active) await burnPasswordCheck(password); // same work for unknown, disabled and valid accounts
   const valid = Boolean(admin) && admin.is_active && (await verifyPassword(password, admin.password_hash));
 
-  await recordLoginAttempt(email, valid, ip);
+  // A password-only success must not reset the throttle for enrolled admins (second step does that); recorded as a failure until then.
+  const enrolled = valid && (await hasMfa(admin.id));
+  await recordLoginAttempt(email, valid && !enrolled, ip);
   if (!valid) {
     await logAudit({ actorId: null, action: "auth.login_failed", targetType: "admin", detail: { email: /^[^\s@<>]+@[^\s@<>]+$/.test(email) ? email.slice(0, 120) : "[not an email]", knownUser: Boolean(admin) } }).catch(() => undefined);
     return NextResponse.json({ error: "Invalid email or password." }, { status: 401 });
   }
 
+  // Second factor: enrolled admins never get a session from the password alone.
+  if (enrolled) {
+    const pending = await createPending(admin.id);
+    await logAudit({ actorId: admin.id, action: "auth.login_mfa_challenge", targetType: "admin", targetId: admin.id }).catch(() => undefined);
+    const challenge = NextResponse.json({ mfaRequired: true });
+    challenge.cookies.set(MFA_PENDING_COOKIE, pending.token, { ...sessionCookieOptions(pending.maxAgeSeconds), path: "/api/auth" });
+    return challenge;
+  }
   const session = await startSession(admin.id);
   await logAudit({ actorId: admin.id, action: "auth.login", targetType: "admin", targetId: admin.id }).catch(() => undefined);
   const response = NextResponse.json({ admin: { id: admin.id, email: admin.email, role: admin.role, mustChangePassword: admin.mustChangePassword } });

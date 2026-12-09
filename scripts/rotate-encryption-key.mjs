@@ -38,6 +38,13 @@ try {
     for (const col of SETTINGS_COLUMNS) if (settings.rows[0][col]) { vals.push(reencrypt(settings.rows[0][col])); sets.push(`${col} = $${vals.length}`); count += 1; }
     if (sets.length) await client.query(`UPDATE notification_settings SET ${sets.join(", ")} WHERE id = true`, vals);
   }
+  // Extra notification channels (Slack / Teams webhook / PagerDuty / signed webhook): target + optional signing secret.
+  const channels = await client.query("SELECT id, target_ciphertext, signing_secret_ciphertext FROM notification_channels FOR UPDATE");
+  for (const row of channels.rows) {
+    await client.query("UPDATE notification_channels SET target_ciphertext = $2, signing_secret_ciphertext = $3 WHERE id = $1",
+      [row.id, reencrypt(row.target_ciphertext), row.signing_secret_ciphertext ? reencrypt(row.signing_secret_ciphertext) : null]);
+    count += row.signing_secret_ciphertext ? 2 : 1;
+  }
   const checks = await client.query("SELECT id, config FROM checks WHERE config ? 'authPasswordCiphertext' FOR UPDATE");
   for (const row of checks.rows) {
     const next = { ...row.config, authPasswordCiphertext: reencrypt(row.config.authPasswordCiphertext) };

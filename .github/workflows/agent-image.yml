@@ -1,0 +1,33 @@
+# Publishes the monitor-agent image for linux/amd64, linux/arm64 and linux/arm/v7 as ONE tag.
+# Manual (Actions tab -> Run workflow) or when a tag like agent-v0.6.0 is pushed.
+# Needs repository secrets DOCKERHUB_USERNAME and DOCKERHUB_TOKEN (an access token, not your password).
+name: agent-image
+on:
+  workflow_dispatch:
+  push:
+    tags: ["agent-v*"]
+permissions:
+  contents: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Read agent version
+        id: v
+        run: echo "version=$(sed -n 's/^const AGENT_VERSION = "\([0-9.]*\)".*/\1/p' apps/agent/src/index.ts | head -1)" >> "$GITHUB_OUTPUT"
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/agent/Dockerfile
+          platforms: linux/amd64,linux/arm64,linux/arm/v7,linux/arm/v6,linux/ppc64le,linux/s390x
+          push: true
+          tags: |
+            jigyasusinghchouhan/monitor-agent:latest
+            jigyasusinghchouhan/monitor-agent:${{ steps.v.outputs.version }}

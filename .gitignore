@@ -21,14 +21,6 @@ npm-debug.log*
 .DS_Store
 *.swp
 
-# flower-monitor: plaintext Flower creds in config.ini, python venv, runtime state
-apps/flower-monitor/config.ini
-apps/flower-monitor/.venv/
-apps/flower-monitor/logs/
-apps/flower-monitor/alert_state.json
-apps/flower-monitor/.*.lock
-apps/flower-monitor/dashboard.html
-apps/flower-monitor/__pycache__/
 # Build/runtime artifacts
 *.tsbuildinfo
 .claude/

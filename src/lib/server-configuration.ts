@@ -7,7 +7,7 @@ import type { ServerConfigurationDto } from "@/lib/api-types";
 /** The Configuration tab's data: server details, frequency, category master switches and every component with its monitored flag. */
 export async function fetchConfiguration(serverId: string): Promise<ServerConfigurationDto | null> {
   const s = await db.query(
-    `SELECT id, display_name AS name, hostname AS "hostLabel", environment, aws_instance_id AS "awsInstanceId", aws_region AS "awsRegion", check_interval_sec AS "checkIntervalSec", monitoring_config AS monitoring
+    `SELECT id, display_name AS name, hostname AS "hostLabel", environment, aws_instance_id AS "awsInstanceId", aws_region AS "awsRegion", os_family AS "osFamily", check_interval_sec AS "checkIntervalSec", monitoring_config AS monitoring
      FROM servers WHERE id = $1 AND revoked_at IS NULL`, [serverId]);
   if (s.rowCount !== 1) return null;
   const row = s.rows[0];
@@ -24,7 +24,7 @@ export async function fetchConfiguration(serverId: string): Promise<ServerConfig
     ...(pm2.rows as Array<Record<string, unknown>>).map((r) => { const c = byTarget.get(`pm2_process:${r.owner}/${r.name}`); return { kind: "pm2" as const, category: categorize("pm2", r.name as string), name: r.name as string, owner: r.owner as string, status: pm2Status(r.status as string, Boolean(r.crashLooping)), monitored: Boolean(c?.enabled), checkId: c?.id ?? null }; }),
   ];
   return {
-    server: { id: row.id, name: row.name, hostLabel: row.hostLabel, environment: row.environment, awsInstanceId: row.awsInstanceId, awsRegion: row.awsRegion },
+    server: { id: row.id, name: row.name, hostLabel: row.hostLabel, environment: row.environment, awsInstanceId: row.awsInstanceId, awsRegion: row.awsRegion, osFamily: row.osFamily ?? null },
     checkIntervalSec: Number(row.checkIntervalSec), monitoring: normalizeMonitoring(row.monitoring), components,
   };
 }

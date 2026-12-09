@@ -5,6 +5,7 @@ import { countComponents, dockerStatus, healthReason, pm2Status, serviceStatus }
 import { loadChecks, summarizeChecks } from "@/lib/server-checks";
 import type { ServerDto } from "@/lib/api-types";
 import type { ComponentStatus, HealthStatus } from "@/lib/status";
+import type { OsFamily } from "@/lib/os-family";
 
 /** Health, from first principles: a server is healthy only when its agent is connected AND every ACTIVE
  * (enabled, not paused) non-heartbeat check passes. Disabled checks — including everything a switched-off monitoring
@@ -26,7 +27,7 @@ export async function fetchServerSummaries(serverId?: string): Promise<ServerDto
       s.agent_version AS "agentVersion", s.agent_hostname AS "agentHostname", s.last_ip AS "lastIp", s.os,
       s.agent_uptime_sec AS "agentUptimeSec", s.agent_cpu_percent::float8 AS "agentCpuPercent", s.agent_mem_mb AS "agentMemMb",
       s.agent_last_error AS "agentLastError", s.agent_last_error_at AS "agentLastErrorAt",
-      s.check_interval_sec AS "checkIntervalSec", s.aws_instance_id AS "awsInstanceId", s.aws_region AS "awsRegion", s.created_at AS "createdAt"
+      s.check_interval_sec AS "checkIntervalSec", s.aws_instance_id AS "awsInstanceId", s.aws_region AS "awsRegion", s.os_family AS "osFamily", s.created_at AS "createdAt"
     FROM servers s WHERE s.revoked_at IS NULL ${where} ORDER BY s.display_name`, params);
   if (servers.rowCount === 0) return [];
 
@@ -113,7 +114,7 @@ export async function fetchServerSummaries(serverId?: string): Promise<ServerDto
         const sch = scheduleBy.get(id);
         return sch ? { ...sch, paused: sch.enabled && !isWithinWorkingHours(sch, new Date(nowMs)), description: describeSchedule(sch) } : null;
       })(),
-      checkIntervalSec: Number(s.checkIntervalSec), awsInstanceId: s.awsInstanceId as string | null, awsRegion: s.awsRegion as string | null, createdAt: s.createdAt as string,
+      checkIntervalSec: Number(s.checkIntervalSec), awsInstanceId: s.awsInstanceId as string | null, awsRegion: s.awsRegion as string | null, osFamily: (s.osFamily as OsFamily | null) ?? null, createdAt: s.createdAt as string,
     } satisfies ServerDto;
   });
 }

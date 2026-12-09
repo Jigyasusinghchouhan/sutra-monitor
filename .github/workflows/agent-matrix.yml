@@ -1,0 +1,87 @@
+name: Agent matrix
+# Proves the monitoring agent builds, enrolls, heartbeats and shuts down cleanly on every OS/CPU we claim to support.
+on:
+  pull_request:
+    paths:
+      - "apps/agent/**"
+      - "scripts/agent-smoke.mjs"
+      - ".github/workflows/agent-matrix.yml"
+  push:
+    paths:
+      - "apps/agent/**"
+      - "scripts/agent-smoke.mjs"
+      - ".github/workflows/agent-matrix.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    name: smoke (${{ matrix.os }}, node ${{ matrix.node }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    # ARM Windows runners are only offered to some accounts/plans; do not let their absence block merges.
+    continue-on-error: ${{ matrix.os == 'windows-11-arm' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [20, 22]
+        os:
+          - ubuntu-latest        # linux x64
+          - ubuntu-24.04-arm     # linux arm64
+          - windows-latest       # windows x64
+          - windows-11-arm       # windows arm64
+          - macos-latest         # macOS arm64
+          # macos-13 was retired by GitHub; macos-15-intel is the remaining Intel macOS runner.
+          - macos-15-intel       # macOS x64
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "${{ matrix.node }}", cache: npm }
+      # The agent has no runtime deps; the root install only supplies the TypeScript compiler.
+      - run: npm ci --ignore-scripts
+      - run: npm run agent:build
+      - run: npm run agent:smoke
+
+  docker:
+    name: docker smoke (${{ matrix.platform }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [linux/amd64, linux/arm64]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - name: Build image (${{ matrix.platform }})
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/agent/Dockerfile
+          platforms: ${{ matrix.platform }}
+          load: true
+          push: false
+          tags: monitor-agent:smoke
+      - name: Image sanity (arch, node, no MONITOR_URL -> config error)
+        run: |
+          expected="${{ matrix.platform }}"; expected="${expected#linux/}"
+          arch=$(docker run --rm --platform ${{ matrix.platform }} --entrypoint node monitor-agent:smoke -e "process.stdout.write(process.arch)")
+          [ "$arch" = "x64" ] && arch=amd64
+          [ "$arch" = "arm64" ] || [ "$arch" = "amd64" ]
+          [ "$arch" = "$expected" ] || { echo "arch mismatch: image reports $arch, expected $expected"; exit 1; }
+          docker run --rm --platform ${{ matrix.platform }} --entrypoint node monitor-agent:smoke -e "console.log(process.version, require('node:os').platform())"
+          set +e
+          out=$(docker run --rm --platform ${{ matrix.platform }} monitor-agent:smoke 2>&1); rc=$?
+          set -e
+          echo "$out"
+          [ "$rc" -ne 0 ] && echo "$out" | grep -q "MONITOR_URL is required"
+      - name: Smoke test the image against the mock dashboard
+        env:
+          AGENT_SMOKE_IMAGE: monitor-agent:smoke
+          # QEMU-emulated arm64 is slow to start node; give it room.
+          AGENT_SMOKE_TIMEOUT_MS: "240000"
+        run: node scripts/agent-smoke.mjs

@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { CardHeader, CardContent } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
+import { MfaCard } from "@/components/security/MfaCard";
 import { ThemeToggle } from "@/components/features/f12-theme/ThemeToggle";
 
 type Me = { id: string; email: string; role: string };
@@ -67,6 +68,7 @@ export default function ProfilePage() {
             <div><Button variant="primary" type="submit" disabled={saving}>{saving ? "Saving…" : "Change password"}</Button></div>
           </CardContent>
         </form>
+        <MfaCard />
         <MyAlerts />
       </div>
       <CriticalAlertSettings />

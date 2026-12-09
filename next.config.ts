@@ -13,7 +13,7 @@ const csp = [
   "img-src 'self' data: blob:",
   "font-src 'self' data:",
   isDev ? "connect-src 'self' ws: wss:" : "connect-src 'self'",
-  "frame-src 'self' https: http:", // Celery page embeds operator-configured Flower dashboards
+  "frame-src 'self'", // no third-party embeds; the email preview uses a sandboxed srcdoc iframe
   "frame-ancestors 'none'",
   "object-src 'none'",
   "base-uri 'self'",

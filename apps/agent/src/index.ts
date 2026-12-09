@@ -5,17 +5,22 @@ import { existsSync } from "node:fs";
 import { readdir } from "node:fs/promises";
 import { PM2_OWNER_RE, buildPm2Shell, parsePm2Jlist, parsePm2Target, pm2Candidates, pm2Target, recentRestarts, type Pm2Process } from "./pm2.js";
 import os from "node:os";
+import { statfs } from "node:fs/promises";
 import { promisify } from "node:util";
+import { MAX_PROCESSES, WIN_NET_SCRIPT, WIN_PORTS_SCRIPT, WIN_PROCESSES_SCRIPT, WIN_SERVICES_SCRIPT, WIN_TASKS_SCRIPT, WIN_VOLUMES_SCRIPT, applyCpuDeltas, parseCrontab, parseDf, parseLaunchctlList, parseLsofListen, parseNetstatIb, parsePs, parseProcNetDev, parseSs, parseWindowsNet, parseWindowsPorts, parseWindowsProcesses, parseWindowsServices, parseWindowsTasks, parseWindowsVolumes, pm2OwnerFor, rankProcesses, throughput, type HostService, type ListeningPort, type RawProcess, type ScheduledTask, type TopProcess, type Volume } from "./hostinfo.js";
+import { defaultCredentialPath, defaultDiskPath, formatOsName, isLinuxOnlyAction, normalizePlatform, parseVmStatAvailableMb, unsupportedMessage } from "./platform.js";
 
 const execFileAsync = promisify(execFile);
 const monitorUrl = (process.env.MONITOR_URL ?? "").replace(/\/$/, "");
 const enrollmentToken = process.env.MONITOR_ENROLLMENT_TOKEN;
-const credentialPath = process.env.MONITOR_CREDENTIAL_PATH ?? "/var/lib/monitor-agent/credential";
+const platform = normalizePlatform(process.platform);
+const isRoot = typeof process.getuid === "function" ? process.getuid() === 0 : false;
+const credentialPath = process.env.MONITOR_CREDENTIAL_PATH ?? defaultCredentialPath(platform, process.env, { isRoot, homedir: os.homedir() });
 let heartbeatIntervalMs = Number(process.env.MONITOR_HEARTBEAT_INTERVAL_MS ?? 10_000);
 const intervalPinnedByEnv = process.env.MONITOR_HEARTBEAT_INTERVAL_MS !== undefined && process.env.MONITOR_HEARTBEAT_INTERVAL_FIXED === "true";
-const AGENT_VERSION = "0.5.0"; // bump on every agent change so the dashboard shows which hosts are current
+const AGENT_VERSION = "0.7.0"; // bump on every agent change so the dashboard shows which hosts are current
 const agentVersion = process.env.MONITOR_AGENT_VERSION ?? AGENT_VERSION;
-const diskPath = process.env.MONITOR_DISK_PATH ?? "/";
+const diskPath = process.env.MONITOR_DISK_PATH ?? defaultDiskPath(platform, process.env);
 
 if (!monitorUrl) throw new Error("MONITOR_URL is required");
 
@@ -56,11 +61,25 @@ const UNIT_NAME_RE = /^[A-Za-z0-9:_.@\\][A-Za-z0-9:_.@\\-]{0,254}$/;
 const CONTAINER_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,254}$/;
 const FETCH_TIMEOUT_MS = 20_000;
 
-async function runCommand(command: string, args: string[] = [], timeoutMs = 5_000): Promise<string | null> {
+/** Binaries that were looked up and do not exist (ENOENT). Absent tooling is normal (no docker, no systemd,
+ * not Linux) — it is reported once at info level and is not a collector failure. */
+const missingTools = new Set<string>();
+const loggedOnce = new Set<string>();
+function logOnce(key: string, message: string) {
+  if (loggedOnce.has(key)) return;
+  loggedOnce.add(key);
+  console.log(JSON.stringify({ event: "collector_skipped", platform, collector: key, reason: message }));
+}
+
+type RunOptions = { maxBuffer?: number; shell?: boolean; env?: NodeJS.ProcessEnv };
+
+async function runCommand(command: string, args: string[] = [], timeoutMs = 5_000, options: RunOptions = {}): Promise<string | null> {
+  if (missingTools.has(command)) return null;
   try {
-    const result = await execFileAsync(command, args, { timeout: timeoutMs, maxBuffer: 512 * 1024 });
+    const result = await execFileAsync(command, args, { timeout: timeoutMs, maxBuffer: options.maxBuffer ?? 512 * 1024, windowsHide: true, ...(options.shell ? { shell: true } : {}), ...(options.env ? { env: options.env } : {}) });
     return result.stdout.trim();
   } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") { missingTools.add(command); return null; }
     // `systemctl is-active`/`is-enabled` exit non-zero for inactive/disabled units and still print a meaningful status to stdout.
     const stdout = (error as { stdout?: string }).stdout;
     return typeof stdout === "string" && stdout.trim().length > 0 ? stdout.trim() : null;
@@ -126,7 +145,13 @@ type SystemdSnapshot = {
 };
 
 async function collectSystemd(): Promise<SystemdSnapshot> {
+  // systemd exists only on Linux. Elsewhere (or on a Linux without systemctl) report an empty-but-healthy
+  // inventory: collectors.systemd=true so the server neither raises an "agent cannot read systemd" alert nor
+  // evaluates systemd checks against a stale list.
+  if (platform !== "linux") { logOnce("systemd", `not applicable on ${platform}`); return { ok: true, services: [], timers: [] }; }
+  if (missingTools.has("systemctl") && !useNsenterForSystemd) return { ok: true, services: [], timers: [] };
   const [services, timers] = await Promise.all([listUnits("service"), listUnits("timer")]);
+  if (missingTools.has("systemctl") && !useNsenterForSystemd) { logOnce("systemd", "systemctl not found on this host"); return { ok: true, services: [], timers: [] }; }
   if (services === null || timers === null) return { ok: false, services: [], timers: [] };
 
   const [serviceProps, timerProps, unitFiles] = await Promise.all([
@@ -205,6 +230,7 @@ type DockerContainer = { id: string; name: string; status: string; image: string
  * outage of the collector for every container having disappeared. */
 async function collectDocker(): Promise<DockerContainer[] | null> {
   const result = await runCommand("docker", ["ps", "-a", "--format", "{{.Names}}\\t{{.Status}}\\t{{.Image}}\\t{{.Ports}}"]);
+  if (missingTools.has("docker")) { logOnce("docker", "docker is not installed on this host"); return []; }
   if (result === null) return null;
   const [stats, inspected] = await Promise.all([collectDockerStats(), collectDockerInspect()]);
   return result.split("\n").filter(Boolean).map((line) => {
@@ -223,6 +249,7 @@ async function collectDocker(): Promise<DockerContainer[] | null> {
 
 async function collectDockerImages(): Promise<Array<{ repository: string; tag: string; size: string; createdSince: string }> | null> {
   const result = await runCommand("docker", ["images", "--format", "{{.Repository}}\\t{{.Tag}}\\t{{.Size}}\\t{{.CreatedSince}}"]);
+  if (missingTools.has("docker")) return [];
   if (result === null) return null;
   return result.split("\n").filter(Boolean).map((line) => {
     const [repository, tag, size, createdSince] = line.split("\t");
@@ -232,6 +259,7 @@ async function collectDockerImages(): Promise<Array<{ repository: string; tag: s
 
 async function collectDockerNetworks(): Promise<Array<{ name: string; driver: string }> | null> {
   const result = await runCommand("docker", ["network", "ls", "--format", "{{.Name}}\\t{{.Driver}}"]);
+  if (missingTools.has("docker")) return [];
   if (result === null) return null;
   return result.split("\n").filter(Boolean).map((line) => {
     const [name, driver] = line.split("\t");
@@ -241,6 +269,7 @@ async function collectDockerNetworks(): Promise<Array<{ name: string; driver: st
 
 async function collectDockerVolumes(): Promise<Array<{ name: string; driver: string; mountpoint: string }> | null> {
   const result = await runCommand("docker", ["volume", "ls", "--format", "{{.Name}}\\t{{.Driver}}\\t{{.Mountpoint}}"]);
+  if (missingTools.has("docker")) return [];
   if (result === null) return null;
   return result.split("\n").filter(Boolean).map((line) => {
     const [name, driver, mountpoint] = line.split("\t");
@@ -268,7 +297,17 @@ function readCpuPercent(): number | null {
 }
 
 async function readMemory(): Promise<{ percent: number; usedMb: number; totalMb: number } | null> {
-  const freeOutput = await runCommand("free", ["-b"]);
+  if (platform === "darwin") {
+    // os.freemem() on macOS excludes reclaimable (inactive/purgeable) pages and overstates usage; vm_stat knows better.
+    const availableMb = parseVmStatAvailableMb(await runCommand("vm_stat"));
+    const total = os.totalmem();
+    if (availableMb !== null && total > 0) {
+      const totalMb = total / 1024 / 1024;
+      const usedMb = Math.max(0, totalMb - availableMb);
+      return { percent: Math.round((usedMb / totalMb) * 1000) / 10, usedMb: Math.round(usedMb), totalMb: Math.round(totalMb) };
+    }
+  }
+  const freeOutput = platform === "linux" ? await runCommand("free", ["-b"]) : null;
   if (freeOutput) {
     const memLine = freeOutput.split("\n").find((line) => line.startsWith("Mem:"));
     if (memLine) {
@@ -288,6 +327,16 @@ async function readMemory(): Promise<{ percent: number; usedMb: number; totalMb:
 }
 
 async function readDisk(): Promise<{ percent: number; usedGb: number; totalGb: number } | null> {
+  if (platform !== "linux") {
+    // fs.statfs works on Windows (e.g. "C:\\") and macOS without shelling out.
+    try {
+      const st = await statfs(diskPath);
+      const total = st.blocks * st.bsize;
+      const used = (st.blocks - st.bfree) * st.bsize;
+      if (!(total > 0)) return null;
+      return { percent: Math.round((used / total) * 1000) / 10, usedGb: Math.round((used / 1024 ** 3) * 100) / 100, totalGb: Math.round((total / 1024 ** 3) * 100) / 100 };
+    } catch { return null; }
+  }
   const output = await runCommand("df", ["-kP", diskPath]);
   if (!output) return null;
   const dataLine = output.split("\n")[1];
@@ -404,6 +453,7 @@ async function reportCommandResult(id: string, status: "done" | "failed", result
 /** Manual-trigger only — the server only ever enqueues a command here in response to an admin
  * clicking "Restart" in the dashboard. The agent never decides to restart anything on its own. */
 async function runRestartCommand(command: AgentCommand): Promise<string> {
+  if (platform !== "linux" && isLinuxOnlyAction(command.commandType)) throw new Error(unsupportedMessage(platform, `${command.commandType} (needs systemd/PM2 on Linux)`));
   // Strict allow-list, not escaping: only these two verbs, only names that match the same patterns the
   // server validates, and "--" so the target can never be parsed as an option.
   if (command.commandType === "restart_service") {
@@ -497,6 +547,7 @@ const LOG_FETCH_MAX_BUFFER = 1024 * 1024;
  * few lines into check_results at the moment something fails (see collectResults below), so the
  * failure context survives even after the live journal/log buffer has moved on. */
 async function fetchLogs(targetType: "systemd_service" | "systemd_timer" | "docker_container" | "pm2_process", target: string, lines: number): Promise<string> {
+  if (platform !== "linux" && isLinuxOnlyAction(targetType)) throw new Error(unsupportedMessage(platform, `${targetType} logs (needs systemd/PM2 on Linux)`));
   const boundedLines = Math.min(Math.max(Math.trunc(lines) || 100, 1), 500);
   if (targetType === "pm2_process") {
     const t = parsePm2Target(target);
@@ -562,12 +613,21 @@ function commitPosted(checkId: string, status: "ok" | "fail") {
 
 type Pm2Owner = { owner: string; ok: boolean; processes: Pm2Process[]; skipped: number };
 type Pm2Snapshot = { ok: boolean; owners: Pm2Owner[] };
-type Snapshot = { systemd: SystemdSnapshot; docker: DockerContainer[] | null; pm2: Pm2Snapshot };
+type HostInventory = ReturnType<typeof collectHostInventory>;
+type Snapshot = { systemd: SystemdSnapshot; docker: DockerContainer[] | null; pm2: Pm2Snapshot; host: HostInventory };
 
 /** PM2 runs one daemon per user. Find users that have a ~/.pm2 (via /hostfs when containerised) and ask each one's
  * PM2 for its process list as that user. A user whose PM2 cannot be queried is reported ok:false so the server leaves
  * that user's inventory alone instead of deleting it. */
 async function discoverPm2Owners(): Promise<string[] | null> {
+  if (platform !== "linux") {
+    // Windows/macOS: PM2 is queried for the OS user the agent itself runs as (other users' PM2 daemons cannot be reached
+    // without per-user impersonation). The user name becomes the PM2 "owner" shown in the dashboard.
+    if (platform === "other") { logOnce("pm2", `PM2 collection is not supported on platform ${platform}`); return []; }
+    let user: string | null = null;
+    try { user = os.userInfo().username; } catch { /* no passwd entry: fall back to "local" */ }
+    return [pm2OwnerFor(user)];
+  }
   const root = existsSync("/hostfs/home") ? "/hostfs" : "";
   try {
     const owners = new Set<string>();
@@ -596,6 +656,20 @@ async function pm2Invocation(owner: string, args: string): Promise<[string, stri
   return shell ? hostCommandInvocation("runuser", ["-l", owner, "-c", shell]) : null;
 }
 
+/** PATH for the local `pm2` lookup: a launchd/Windows-service environment lacks the user's npm/Homebrew directories. */
+function pm2Env(): NodeJS.ProcessEnv {
+  const extra = platform === "darwin" ? ["/opt/homebrew/bin", "/usr/local/bin"] : platform === "win32" && process.env.APPDATA ? [`${process.env.APPDATA}\npm`] : [];
+  const key = Object.keys(process.env).find((k) => k.toLowerCase() === "path") ?? "PATH";
+  const sep = platform === "win32" ? ";" : ":";
+  return { ...process.env, [key]: [process.env[key], ...extra].filter(Boolean).join(sep) };
+}
+
+/** `pm2 jlist` for the agent's own user. On Windows pm2 is a .cmd shim, which Node can only spawn through a shell; the
+ * command line is a fixed literal, so nothing user-controlled reaches the shell. */
+function runLocalPm2Jlist(): Promise<string | null> {
+  return runCommand("pm2", ["jlist"], 15_000, { shell: platform === "win32", env: pm2Env(), maxBuffer: 4 * 1024 * 1024 });
+}
+
 const restartHistory = new Map<string, Array<{ t: number; restarts: number }>>();
 
 async function collectPm2(): Promise<Pm2Snapshot> {
@@ -603,9 +677,10 @@ async function collectPm2(): Promise<Pm2Snapshot> {
   if (owners === null) return { ok: false, owners: [] };
   const out: Pm2Owner[] = [];
   for (const owner of owners) {
-    const invocation = await pm2Invocation(owner, "jlist");
-    const parsed = invocation ? parsePm2Jlist(owner, await runCommand(invocation[0], invocation[1], 15_000)) : null;
+    const output = platform === "linux" ? await (async () => { const inv = await pm2Invocation(owner, "jlist"); return inv ? runCommand(inv[0], inv[1], 15_000) : null; })() : await runLocalPm2Jlist();
+    const parsed = output === null ? null : parsePm2Jlist(owner, output);
     if (parsed === null) {
+      if (platform !== "linux") logOnce("pm2", "pm2 is not installed (or not on the agent user's PATH) or its daemon is not running; PM2 not collected");
       // pm2 not installed for that user / daemon not running / unparseable: nothing to report for them, and not a failure
       // of the collector as such — but do not claim "no processes" if the command itself failed to run at all.
       out.push({ owner, ok: false, processes: [], skipped: 0 });
@@ -623,11 +698,157 @@ async function collectPm2(): Promise<Pm2Snapshot> {
   return { ok: true, owners: out };
 }
 
+// ---- Host inventory (services / processes / tasks / volumes / ports / network) --------------------------------------
+// Every collector is optional: a missing tool or a failure yields ok:false (the server then keeps the stored rows) and
+// is logged once at info level. Slow ones are cached so they never slow the ~10s heartbeat down.
+type Section<T> = { ok: boolean; items: T[] };
+const sectionCache = new Map<string, { at: number; value: unknown }>();
+const inFlight = new Map<string, Promise<unknown>>();
+
+/** Stale-while-revalidate: slow collectors (PowerShell can take many seconds) refresh in the background and the heartbeat
+ * always gets the latest finished value immediately; `undefined` until the very first refresh has completed. */
+function cachedSection<T>(key: string, ttlMs: number, fn: () => Promise<Section<T> | null>): Section<T> | null | undefined {
+  const hit = sectionCache.get(key);
+  if ((!hit || Date.now() - hit.at >= ttlMs) && !inFlight.has(key)) {
+    const p = fn().catch((error: Error) => {
+      console.error(JSON.stringify({ event: "collector_failed", collector: key, error: error.message }));
+      return { ok: false, items: [] } as Section<T>;
+    }).then((value) => { sectionCache.set(key, { at: Date.now(), value }); inFlight.delete(key); });
+    inFlight.set(key, p);
+  }
+  return hit ? (hit.value as Section<T> | null) : undefined;
+}
+
+const POWERSHELL_ARGS = ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command"];
+const runPowerShell = (script: string, timeoutMs: number) => runCommand("powershell.exe", [...POWERSHELL_ARGS, script], timeoutMs, { maxBuffer: 8 * 1024 * 1024 });
+const section = <T,>(items: T[] | null): Section<T> => (items === null ? { ok: false, items: [] } : { ok: true, items });
+
+function collectHostServices() {
+  return cachedSection<HostService>("host-services", 30_000, async () => {
+    if (platform === "win32") {
+      const items = parseWindowsServices(await runPowerShell(WIN_SERVICES_SCRIPT, 30_000));
+      if (items === null) logOnce("windows-services", "Get-Service returned no parsable output");
+      return section(items);
+    }
+    if (platform === "darwin") {
+      // `launchctl list` shows the domain of the agent's own user (system daemons when the agent runs as root).
+      const items = parseLaunchctlList(await runCommand("launchctl", ["list"], 15_000, { maxBuffer: 4 * 1024 * 1024 }));
+      if (items === null) logOnce("launchd", "launchctl list returned no parsable output");
+      return section(items);
+    }
+    return null; // Linux: systemd is the service inventory
+  });
+}
+
+const previousCpuSeconds = new Map<number, number>();
+let previousProcessSampleAt = 0;
+function collectTopProcesses() {
+  return cachedSection<TopProcess>("top-processes", 8_000, async () => {
+    let procs: RawProcess[] | null;
+    if (platform === "win32") {
+      procs = parseWindowsProcesses(await runPowerShell(WIN_PROCESSES_SCRIPT, 20_000));
+      if (procs) {
+        const now = Date.now();
+        applyCpuDeltas(procs, previousCpuSeconds, previousProcessSampleAt ? (now - previousProcessSampleAt) / 1000 : 0, os.cpus().length);
+        previousProcessSampleAt = now;
+      }
+    } else if (platform === "linux" || platform === "darwin") {
+      procs = parsePs(await runCommand("ps", ["-axo", "pid=,pcpu=,rss=,comm="], 8_000, { maxBuffer: 4 * 1024 * 1024 }));
+    } else return null;
+    if (procs === null) { logOnce("processes", "process list unavailable (ps / Get-Process failed or unsupported flags)"); return section(null); }
+    return section(rankProcesses(procs, MAX_PROCESSES));
+  });
+}
+
+function collectScheduledTasks() {
+  return cachedSection<ScheduledTask>("scheduled-tasks", 120_000, async () => {
+    if (platform === "win32") {
+      const items = parseWindowsTasks(await runPowerShell(WIN_TASKS_SCRIPT, 60_000));
+      if (items === null) logOnce("scheduled-tasks", "Get-ScheduledTask returned no parsable output");
+      return section(items);
+    }
+    if (platform === "linux" || platform === "darwin") {
+      const out = await runCommand("crontab", ["-l"], 5_000); // exit 1 + empty stdout = "no crontab for user": an empty, healthy list
+      if (missingTools.has("crontab")) { logOnce("cron", "crontab is not installed"); return section(null); }
+      return section(parseCrontab(out));
+    }
+    return null;
+  });
+}
+
+function collectVolumes() {
+  return cachedSection<Volume>("volumes", 60_000, async () => {
+    if (platform === "win32") return section(parseWindowsVolumes(await runPowerShell(WIN_VOLUMES_SCRIPT, 20_000)));
+    if (platform === "linux" || platform === "darwin") return section(parseDf(await runCommand("df", ["-kP"], 10_000, { maxBuffer: 2 * 1024 * 1024 })));
+    return null;
+  });
+}
+
+function collectListeningPorts() {
+  return cachedSection<ListeningPort>("listening-ports", 60_000, async () => {
+    if (platform === "win32") return section(parseWindowsPorts(await runPowerShell(WIN_PORTS_SCRIPT, 30_000)));
+    if (platform === "darwin") {
+      const items = parseLsofListen(await runCommand("lsof", ["-nP", "-iTCP", "-sTCP:LISTEN", "-Fpcn"], 15_000, { maxBuffer: 4 * 1024 * 1024 }));
+      if (missingTools.has("lsof")) logOnce("listening-ports", "lsof is not installed");
+      return section(items);
+    }
+    if (platform === "linux") {
+      const items = parseSs(await runCommand("ss", ["-H", "-ltnp"], 10_000, { maxBuffer: 2 * 1024 * 1024 }));
+      if (missingTools.has("ss")) logOnce("listening-ports", "ss (iproute2) is not installed");
+      return section(items);
+    }
+    return null;
+  });
+}
+
+type NetRate = { name: string; rxBps: number | null; txBps: number | null };
+const previousNet = new Map<string, { rx: number; tx: number }>();
+let previousNetAt = 0;
+function collectNetwork() {
+  return cachedSection<NetRate>("network", platform === "linux" ? 9_000 : 20_000, async () => {
+    let counters;
+    if (platform === "linux") counters = parseProcNetDev(await readFile("/proc/net/dev", "utf8").catch(() => null));
+    else if (platform === "darwin") counters = parseNetstatIb(await runCommand("netstat", ["-ibn"], 8_000, { maxBuffer: 2 * 1024 * 1024 }));
+    else if (platform === "win32") counters = parseWindowsNet(await runPowerShell(WIN_NET_SCRIPT, 20_000));
+    else return null;
+    if (counters === null) { logOnce("network", "interface counters unavailable"); return section(null); }
+    const now = Date.now();
+    const rates = throughput(previousNet, counters, previousNetAt ? (now - previousNetAt) / 1000 : 0);
+    previousNetAt = now;
+    return section(rates);
+  });
+}
+
+/** All host-inventory sections for one heartbeat. A section that does not apply to this OS is omitted (older servers
+ * ignore the whole field). */
+function collectHostInventory() {
+  const [services, topProcesses, scheduledTasks, volumes, listeningPorts, network] = [
+    collectHostServices(), collectTopProcesses(), collectScheduledTasks(), collectVolumes(), collectListeningPorts(), collectNetwork(),
+  ];
+  const uptimeSec = Math.round(os.uptime());
+  return {
+    services: services ? { kind: platform === "win32" ? "windows_service" : "launchd_job", ...services } : undefined,
+    topProcesses: topProcesses ?? undefined,
+    scheduledTasks: scheduledTasks ?? undefined,
+    volumes: volumes ?? undefined,
+    listeningPorts: listeningPorts ?? undefined,
+    network: network ?? undefined,
+    system: { uptimeSec, bootTime: new Date(Date.now() - uptimeSec * 1000).toISOString() },
+  };
+}
+
 type OutgoingResult = { checkId: string; status: "ok" | "fail" | "unknown"; detail: Record<string, unknown>; idempotencyKey: string; agentTimestamp: string };
 
 /** A missing unit/container is a FAIL ("expected to exist, doesn't") — never silence. If the collector itself
  * failed (systemctl/docker unavailable) we post nothing: that says nothing about the target, and the
  * heartbeat's own agentHealth.lastError surfaces the collector problem instead. */
+let hostServiceIndex: { source: unknown; map: Map<string, HostService> } | null = null;
+function hostServicesByName(snapshot: Snapshot): Map<string, HostService> {
+  const items = snapshot.host.services?.items ?? [];
+  if (hostServiceIndex?.source !== items) hostServiceIndex = { source: items, map: new Map(items.map((i) => [i.name, i] as const)) };
+  return hostServiceIndex.map;
+}
+
 async function collectResults(credential: string, snapshot: Snapshot, checks: AgentCheck[]) {
   const systemdServices = new Map(snapshot.systemd.services.map((item) => [item.unit, item] as const));
   const systemdTimers = new Map(snapshot.systemd.timers.map((item) => [item.unit, item] as const));
@@ -681,6 +902,17 @@ async function collectResults(credential: string, snapshot: Snapshot, checks: Ag
       const loops = recentRestarts(restartHistory.get(label) ?? [], Date.now());
       const crashLooping = loops >= RESTART_LOOP_THRESHOLD;
       return emit(p.status === "online" && !crashLooping ? "ok" : "fail", { pm2: label, state: p.status, restarts: p.restarts, restartsLast5min: loops, crashLooping }, { type: "pm2_process", name: label });
+    }
+
+    if (check.checkType === "windows_service" || check.checkType === "launchd_job") {
+      const kind = check.checkType;
+      const svc = snapshot.host.services;
+      if (!svc || !svc.ok || svc.kind !== kind) return []; // inventory unavailable (or wrong OS): say nothing rather than guess
+      const name = typeof (kind === "windows_service" ? check.config.service : check.config.label) === "string" ? String(kind === "windows_service" ? check.config.service : check.config.label) : "";
+      const info = hostServicesByName(snapshot).get(name);
+      const t = { target: name };
+      if (!info) return emit("fail", { ...t, state: "not-found", reason: kind === "windows_service" ? "service is not installed on this host" : "job is not loaded in launchd" });
+      return emit(info.state === "running" ? "ok" : "fail", { ...t, state: info.state, startType: info.startType, pid: info.pid, lastExit: info.lastExit });
     }
 
     return [];
@@ -751,21 +983,37 @@ async function loadCredential(): Promise<string> {
   return enroll();
 }
 
+let cachedOsName: string | null = null;
+/** Readable OS string for servers.os, e.g. "Windows 11 Pro 10.0.26300", "macOS 14.5", "Ubuntu 22.04.4 LTS (Linux 5.15.0)". Cached: it does not change between heartbeats. */
+async function readOsName(): Promise<string> {
+  if (cachedOsName) return cachedOsName;
+  let osRelease: string | null = null; let macVersion: string | null = null;
+  try {
+    if (platform === "linux") osRelease = await readFile("/hostfs/etc/os-release", "utf8").catch(() => readFile("/etc/os-release", "utf8")).catch(() => null);
+    if (platform === "darwin") macVersion = await runCommand("sw_vers", ["-productVersion"]);
+  } catch { /* fall back to os.type()/release() */ }
+  cachedOsName = formatOsName({ platform, type: os.type(), release: os.release(), version: typeof os.version === "function" ? os.version() : "", osRelease, macVersion });
+  return cachedOsName;
+}
+
 async function sendHeartbeat() {
   const credential = currentCredential;
   sequence += 1;
   const resources = await collectResources();
   // One snapshot per cycle, shared by the heartbeat payload and the check evaluation.
-  const snapshot: Snapshot = { systemd: await collectSystemd(), docker: await collectDocker(), pm2: await collectPm2() };
+  const snapshot: Snapshot = { systemd: await collectSystemd(), docker: await collectDocker(), pm2: await collectPm2(), host: collectHostInventory() };
   if (snapshot.systemd.ok && snapshot.docker !== null) lastCollectionError = null; // recovered: stop reporting a stale error
   if (!snapshot.systemd.ok) lastCollectionError = { message: "systemctl unavailable: systemd checks not evaluated", at: new Date().toISOString() };
   else if (snapshot.docker === null) lastCollectionError = { message: "docker unavailable: container checks not evaluated", at: new Date().toISOString() };
   const [images, networks, volumes] = await Promise.all([collectDockerImages(), collectDockerNetworks(), collectDockerVolumes()]);
   const heartbeatReply = await post("/api/agent/heartbeat", {
     sequence, agentVersion, hostname: os.hostname(),
-    os: `${os.type()} ${os.release()}`,
-    collectors: { systemd: snapshot.systemd.ok, docker: snapshot.docker !== null, pm2: snapshot.pm2.ok, dockerInventory: images !== null && networks !== null && volumes !== null },
+    os: await readOsName(),
+    // systemd: null = "not applicable on this OS" (the server treats only an explicit false as a failed collector).
+    collectors: { systemd: platform === "linux" ? snapshot.systemd.ok : null, hostServices: snapshot.host.services?.ok ?? null, docker: snapshot.docker !== null, pm2: snapshot.pm2.ok, dockerInventory: images !== null && networks !== null && volumes !== null },
     systemd: snapshot.systemd,
+    platform,
+    hostInventory: snapshot.host,
     pm2: snapshot.pm2.owners.map((o) => ({ owner: o.owner, ok: o.ok, processes: o.processes })),
     docker: snapshot.docker ?? [],
     dockerImages: images ?? [],

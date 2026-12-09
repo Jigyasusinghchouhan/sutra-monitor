@@ -9,7 +9,7 @@ export default function robots(): MetadataRoute.Robots {
         allow: ["/", "/about", "/features", "/docs", "/open-source", "/security", "/contact", "/privacy", "/terms", "/status"],
         disallow: [
           "/api/", "/login", "/change-password", "/servers", "/agents", "/incidents", "/notifications",
-          "/configuration", "/profile", "/reports", "/websites", "/checks", "/celery-workers", "/tv",
+          "/configuration", "/profile", "/reports", "/websites", "/checks", "/tv",
         ],
       },
     ],

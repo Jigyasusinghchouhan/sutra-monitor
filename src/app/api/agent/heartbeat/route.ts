@@ -5,6 +5,8 @@ import { hashSecret } from "@/lib/agent-crypto";
 import { categorize } from "@/lib/components";
 import { categoryEnabled, normalizeMonitoring } from "@/lib/component-status";
 import { recordStatusEvent } from "@/lib/status-events";
+import { parseHostInventory } from "@/lib/host-inventory";
+import { syncHostInventory } from "@/lib/host-inventory-store";
 import { CONTAINER_NAME_RE, PM2_NAME_RE, PM2_OWNER_RE, UNIT_NAME_RE } from "@/lib/check-validation";
 
 export const runtime = "nodejs";
@@ -141,6 +143,8 @@ export async function POST(request: NextRequest) {
   const collectors = body?.collectors && typeof body.collectors === "object" ? body.collectors as { systemd?: unknown; docker?: unknown } : {};
   const dockerOk = collectors.docker !== false;
   const inventoryOk = dockerOk && (collectors as { dockerInventory?: unknown }).dockerInventory !== false;
+  // Only an explicit false means "the agent tried and cannot read systemd". null/absent = not applicable (Windows/macOS agents send
+  // systemd:null) or an older agent: never an alert. Windows/macOS inventories are stored separately (server_host_services).
   const systemdOk = collectors.systemd !== false;
 
   const tx = await db.connect();
@@ -259,6 +263,9 @@ export async function POST(request: NextRequest) {
         if (monitoring.processes) await ensurePm2Checks(tx, serverId, procs.filter((p) => p.status === "online" || (numberOrNull(p.restarts) ?? 0) >= 3).map((p) => ({ owner, name: p.name as string })), intervalSec);
       }
     }
+    // Host inventory (agent 0.7.0+: Windows services / launchd jobs, top processes, tasks, volumes, ports, network, boot time).
+    // Absent for older agents; a section whose collector failed is simply not pruned.
+    if (body?.hostInventory !== undefined) await syncHostInventory(tx, serverId, parseHostInventory(body.hostInventory));
     await tx.query("COMMIT");
     // A failing collector means that class of checks is NOT being evaluated for this server: say so loudly (a crashed
     // Docker daemon would otherwise raise no incident at all, because the agent has nothing to report).

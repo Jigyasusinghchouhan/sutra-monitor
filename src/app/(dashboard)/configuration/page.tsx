@@ -7,8 +7,11 @@ import MaintenanceSection from "@/components/config/MaintenanceSection";
 import { ChecksConfigSection } from "@/components/config/ChecksConfigSection";
 import { ThresholdsConfigSection } from "@/components/config/ThresholdsConfigSection";
 import NotificationSettingsSection from "@/components/config/NotificationSettingsSection";
+import AlertRoutingSection from "@/components/config/AlertRoutingSection";
+import { StatusPagesSection } from "@/components/config/StatusPagesSection";
 import UsersSection from "@/components/settings/UsersSection";
 import AuditLogSection from "@/components/AuditLogSection";
+import { SystemSection } from "@/components/config/SystemSection";
 import { Button } from "@/components/ui/button";
 
 const TABS = [
@@ -18,7 +21,9 @@ const TABS = [
   "thresholds",
   "notifications",
   "users",
+  "status-pages",
   "audit",
+  "system",
   "monitoring",
 ] as const;
 
@@ -47,7 +52,9 @@ export default function ConfigurationPage() {
           { id: "thresholds", label: "Thresholds & SLA" },
           { id: "notifications", label: "Notifications" },
           { id: "users", label: "Users" },
+          { id: "status-pages", label: "Status Pages" },
           { id: "audit", label: "Audit Log" },
+          { id: "system", label: "System" },
         ]}
       />
 
@@ -55,9 +62,11 @@ export default function ConfigurationPage() {
       {tab === "maintenance" && <MaintenanceSection />}
       {tab === "checks" && <ChecksConfigSection />}
       {tab === "thresholds" && <ThresholdsConfigSection />}
-      {tab === "notifications" && <NotificationSettingsSection />}
+      {tab === "notifications" && <><NotificationSettingsSection /><AlertRoutingSection /></>}
       {tab === "users" && <UsersSection />}
+      {tab === "status-pages" && <StatusPagesSection />}
       {tab === "audit" && <AuditLogSection />}
+      {tab === "system" && <SystemSection />}
 
       {tab === "monitoring" && (
         <div className="stack" style={{ gap: 16 }}>

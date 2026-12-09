@@ -7,7 +7,7 @@
 #     scripts/push-agent.sh user@host --restart    ...and restart monitor-agent (a brief heartbeat gap)
 #
 #   Add a NEW server (create it in the dashboard first: Servers -> Add server -> copy the enrollment token):
-#     MONITOR_URL=https://sutra.breezestay.in MONITOR_ENROLLMENT_TOKEN=... scripts/push-agent.sh user@host
+#     MONITOR_URL=https://monitor.example.com MONITOR_ENROLLMENT_TOKEN=... scripts/push-agent.sh user@host
 #
 # The token travels inside the SSH stream (never on a command line) and is consumed on the agent's first start.
 set -euo pipefail

@@ -7,12 +7,15 @@ import { useLiveData } from "@/lib/useLiveData";
 import { useTabParam } from "@/lib/useTabParam";
 import { HealthIndicator } from "@/components/HealthIndicator";
 import { HostingTag, StatusTag } from "@/components/Badges";
+import { OsBadge } from "@/components/OsBadge";
 import { NotificationsPausedBadge } from "@/components/NotificationsPausedBadge";
 import { LiveIndicator } from "@/components/LiveIndicator";
 import { TabBar } from "@/components/TabBar";
 import { AgentInfoCard, DashboardTab } from "@/components/server/DashboardTab";
 import { ChecksTab } from "@/components/server/ChecksTab";
 import { ConfigTab } from "@/components/server/ConfigTab";
+import { HostTab } from "@/components/server/HostTab";
+import { DockerInventoryTab } from "@/components/server/DockerInventoryTab";
 import { TimelinePanel } from "@/components/features/f06-timeline/TimelinePanel";
 import { ServerActionsMenu } from "@/components/features/f07-actions";
 import { IconChevronLeft } from "@/components/icons";
@@ -21,7 +24,7 @@ import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 
-const TABS = ["dashboard", "checks", "configuration"] as const;
+const TABS = ["dashboard", "checks", "system", "docker", "configuration"] as const;
 
 export default function ServerDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
@@ -48,7 +51,7 @@ export default function ServerDetailPage({ params }: { params: Promise<{ id: str
           <div className="min-0">
             <h1 className="srv-title">{server.name}</h1>
             <div className="srv-tags">
-              <HostingTag value={server.environment} /><HealthIndicator server={server} /><StatusTag kind="agent" value={server.agentStatus} /><NotificationsPausedBadge schedule={server.notificationSchedule} />
+              <HostingTag value={server.environment} /><OsBadge value={server.osFamily} /><HealthIndicator server={server} /><StatusTag kind="agent" value={server.agentStatus} /><NotificationsPausedBadge schedule={server.notificationSchedule} />
               {server.tags.filter((t) => t !== "demo-seed").slice(0, 4).map((t) => <Badge key={t} variant="tag">{t}</Badge>)}
               <span className="srv-host mono">{server.hostLabel}{server.awsInstanceId ? ` · ${server.awsInstanceId}` : ""}{server.awsRegion ? ` · ${server.awsRegion}` : ""}</span>
             </div>
@@ -69,12 +72,16 @@ export default function ServerDetailPage({ params }: { params: Promise<{ id: str
       <TabBar label="Server sections" active={tab} onChange={(t) => setTab(t as (typeof TABS)[number])} tabs={[
         { id: "dashboard", label: "Server Dashboard" },
         { id: "checks", label: "Checks", count: server.checks.total },
+        { id: "system", label: server.osFamily === "windows" ? "🪟 System" : server.osFamily === "macos" ? "🍎 System" : "System" },
+        { id: "docker", label: "🐳 Docker" },
         { id: "configuration", label: "Configuration" },
       ]} />
 
       {tab === "dashboard" && <DashboardTab server={server} />}
       {tab === "dashboard" && <TimelinePanel serverId={id} />}
       {tab === "checks" && <ChecksTab serverId={id} />}
+      {tab === "system" && <HostTab serverId={id} osFamily={server.osFamily} />}
+      {tab === "docker" && <DockerInventoryTab serverId={id} />}
       {tab === "configuration" && <ConfigTab server={server} onChanged={() => void reload()} />}
     </div>
   );

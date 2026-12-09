@@ -2,7 +2,7 @@ import tls from "node:tls";
 import type { Check } from "./incidents.js";
 import { guardedLookup, validateTargetHost } from "./net-guard.js";
 
-const EXPIRY_WARNING_DAYS = 14;
+const EXPIRY_WARNING_DAYS = 14; // default; a check can override with config.warnDays (1-90)
 
 /** rejectUnauthorized is deliberately false — an expired/untrusted cert must still let us read its
  * valid_to date and report *why* it's bad, rather than just throwing a generic handshake error. */
@@ -31,7 +31,8 @@ export async function sslProbe(check: Check): Promise<{ status: "ok" | "fail"; l
       const validTo = new Date(cert.valid_to);
       const daysRemaining = Math.floor((validTo.getTime() - Date.now()) / 86_400_000);
       const expired = validTo.getTime() <= Date.now();
-      const expiringSoon = daysRemaining <= EXPIRY_WARNING_DAYS;
+      const warnDays = Math.min(Math.max(Number(check.config.warnDays ?? EXPIRY_WARNING_DAYS) || EXPIRY_WARNING_DAYS, 1), 90);
+      const expiringSoon = daysRemaining <= warnDays;
 
       resolve({
         status: expired || expiringSoon || !authorized ? "fail" : "ok",

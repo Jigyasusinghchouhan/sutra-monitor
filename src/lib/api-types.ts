@@ -3,6 +3,7 @@
 // { success: false, data: null, message: "<reason>" }  (see src/lib/api-response.ts).
 import type { AgentStatus, CheckStatus, ComponentStatus, HealthStatus, Hosting, IncidentStatus, NotificationStatus, Severity } from "./status";
 import type { ComponentCategory } from "./components";
+import type { OsFamily } from "./os-family";
 
 export type Envelope<T> = { success: true; data: T; message: null } | { success: false; data: null; message: string };
 
@@ -26,7 +27,7 @@ export type ServerDto = {
   agent: { version: string | null; hostname: string | null; ip: string | null; os: string | null; uptimeSec: number | null; cpuPercent: number | null; memMb: number | null; lastError: string | null; lastErrorAt: string | null };
   /** Working-hours schedule for notifications (null = none configured). `paused` = enabled and outside the working period right now. */
   notificationSchedule: { enabled: boolean; timezone: string; days: number[]; start: string; end: string; paused: boolean; description: string } | null;
-  checkIntervalSec: number; awsInstanceId: string | null; awsRegion: string | null; createdAt: string;
+  checkIntervalSec: number; awsInstanceId: string | null; awsRegion: string | null; createdAt: string; osFamily: OsFamily | null;
 };
 
 export type ChecksSummary = { total: number; passing: number; failing: number; active: number; disabled: number };
@@ -71,13 +72,13 @@ export type CheckDto = {
 
 /** GET|PUT /api/servers/{id}/configuration */
 export type ServerConfigurationDto = {
-  server: { id: string; name: string; hostLabel: string; environment: Hosting; awsInstanceId: string | null; awsRegion: string | null };
+  server: { id: string; name: string; hostLabel: string; environment: Hosting; awsInstanceId: string | null; awsRegion: string | null; osFamily: OsFamily | null };
   checkIntervalSec: number;                                           // 10 | 30 | 60 | 300
   monitoring: { services: boolean; docker: boolean; processes: boolean; databases: boolean };   // category master switches
   components: Array<{ kind: "service" | "timer" | "container" | "pm2"; category: ComponentCategory; name: string; owner: string | null; status: ComponentStatus; monitored: boolean; checkId: string | null }>;
 };
 export type ServerConfigurationUpdate = Partial<{
-  displayName: string; hostname: string; environment: Hosting; awsInstanceId: string | null; awsRegion: string | null; checkIntervalSec: number;
+  displayName: string; hostname: string; environment: Hosting; awsInstanceId: string | null; awsRegion: string | null; checkIntervalSec: number; osFamily: OsFamily | null;
   monitoring: Partial<ServerConfigurationDto["monitoring"]>;
   components: Array<{ kind: "service" | "timer" | "container" | "pm2"; name: string; owner?: string; monitor: boolean }>;
 }>;
@@ -118,7 +119,7 @@ export type IncidentDto = {
 /** GET /api/notifications/history  → { notifications, channels } (channel stats for the last 30 days) */
 export type NotificationDto = {
   id: string; incidentId: string; serverId: string | null; serverName: string | null; environment: Hosting | null;
-  channel: "teams" | "smtp" | "power_automate"; channelLabel: "Microsoft Teams" | "Email" | "Power Automate";
+  channel: "teams" | "smtp" | "power_automate" | "slack" | "teams_webhook" | "pagerduty" | "webhook" | "google_chat" | "email"; channelLabel: string;
   eventType: "failure" | "recovery" | "reminder" | "escalation" | "delivery_failure"; typeLabel: string;
   incidentTitle: string; severity: Severity; status: NotificationStatus; retryCount: number;
   createdAt: string; sentAt: string | null; nextAttemptAt: string | null; error: string | null; skipReason: string | null;
@@ -156,3 +157,16 @@ export type StatusEventType =
   | "server.health_changed" | "agent.connected" | "agent.disconnected" | "service.failed" | "service.recovered"
   | "docker.failed" | "docker.recovered" | "incident.created" | "incident.auto_resolved" | "incident.resolved";
 export type StatusEventDto = { id: number; at: string; type: StatusEventType; serverId: string | null; serverName: string | null; subject: string | null; detail: string | null };
+
+/** GET /api/servers/{id}/host → what runs on / belongs to the machine itself (agent 0.7.0+). Windows services and macOS launchd jobs are
+ * `services`; systemd units stay in /services. */
+export type HostDto = {
+  services: Array<{ kind: "windows_service" | "launchd_job"; name: string; displayName: string | null; state: string; startType: string | null; pid: number | null; lastExit: number | null; updatedAt: string; monitored: boolean; checkId: string | null }>;
+  topProcesses: Array<{ pid: number; name: string; cpuPercent: number | null; memMb: number | null }>;
+  scheduledTasks: Array<{ kind: "windows_task" | "cron"; name: string; state: string; lastRun: string | null; lastResult: number | null; nextRun: string | null }>;
+  volumes: Array<{ mount: string; label: string | null; fsType: string | null; totalGb: number; usedGb: number; percent: number }>;
+  listeningPorts: Array<{ address: string; port: number; processName: string | null; pid: number | null }>;
+  network: Array<{ name: string; rxBps: number | null; txBps: number | null }>;
+  bootTime: string | null;
+  uptimeSec: number | null;
+};

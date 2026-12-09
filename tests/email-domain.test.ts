@@ -1,21 +1,29 @@
 import { describe, expect, it } from "vitest";
 import { allowedEmailDomain, emailDomainMessage, isAllowedEmail } from "../src/lib/email-domain";
 
-describe("only @sutra.ai addresses are allowed", () => {
-  it("accepts company addresses, in any case, with surrounding spaces", () => {
-    for (const e of ["devops@sutra.ai", "Jigyasu.Chauhan@sutra.ai", " jugal@sutra.ai ", "a+tag@sutra.ai", "first_last-2@sutra.ai"]) expect(isAllowedEmail(e), e).toBe(true);
+const restricted = { MONITOR_ALLOWED_EMAIL_DOMAIN: "example.com" };
+
+describe("unrestricted by default (open-source installs)", () => {
+  it("has no domain restriction unless configured", () => {
+    expect(allowedEmailDomain({})).toBeNull();
+    expect(allowedEmailDomain({ MONITOR_ALLOWED_EMAIL_DOMAIN: "  " })).toBeNull();
+  });
+  it("accepts any well-formed address", () => {
+    for (const e of ["a@gmail.com", "Jane.Doe@Example.org", " ops@sub.example.co.uk ", "a+tag@example.io", "first_last-2@example.com"]) expect(isAllowedEmail(e, {}), e).toBe(true);
+  });
+  it("still rejects malformed input", () => {
+    for (const e of ["", "example.com", "@example.com", "a b@example.com", "a@@example.com", "a@example", "a@example.com.", "a@-bad.com", null, undefined, 5, {}, "x".repeat(260) + "@example.com"]) expect(isAllowedEmail(e as unknown, {}), String(e).slice(0, 20)).toBe(false);
+  });
+  it("asks for a valid address", () => expect(emailDomainMessage({})).toBe("Enter a valid email address."));
+});
+
+describe("restricted to one domain when MONITOR_ALLOWED_EMAIL_DOMAIN is set", () => {
+  it("normalises the configured value", () => expect(allowedEmailDomain({ MONITOR_ALLOWED_EMAIL_DOMAIN: "@Example.com " })).toBe("example.com"));
+  it("accepts that domain in any case, with surrounding spaces", () => {
+    for (const e of ["devops@example.com", "Jane.Doe@EXAMPLE.com", " ops@example.com ", "a+tag@example.com"]) expect(isAllowedEmail(e, restricted), e).toBe(true);
   });
   it("rejects every other domain, including look-alikes and subdomains", () => {
-    for (const e of ["x@gmail.com", "x@sutra.com", "x@sutra.ai.evil.com", "x@evilsutra.ai", "x@sub.sutra.ai", "x@sutra.ai.", "x@sutra", "x@sutra.ai@evil.com", "x@evil.com@sutra.ai"]) expect(isAllowedEmail(e), e).toBe(false);
+    for (const e of ["x@gmail.com", "x@example.org", "x@example.com.evil.com", "x@evilexample.com", "x@sub.example.com", "x@example.com.", "x@example", "x@example.com@evil.com", "x@evil.com@example.com"]) expect(isAllowedEmail(e, restricted), e).toBe(false);
   });
-  it("rejects malformed input", () => {
-    for (const e of ["", "sutra.ai", "@sutra.ai", "a b@sutra.ai", "a@@sutra.ai", null, undefined, 5, {}, "x".repeat(260) + "@sutra.ai"]) expect(isAllowedEmail(e as unknown), String(e).slice(0, 20)).toBe(false);
-  });
-  it("the domain can be overridden for isolated test setups, and the message names it", () => {
-    expect(allowedEmailDomain({})).toBe("sutra.ai");
-    expect(allowedEmailDomain({ MONITOR_ALLOWED_EMAIL_DOMAIN: "@Example.com " })).toBe("example.com");
-    expect(isAllowedEmail("a@example.com", { MONITOR_ALLOWED_EMAIL_DOMAIN: "example.com" })).toBe(true);
-    expect(isAllowedEmail("a@sutra.ai", { MONITOR_ALLOWED_EMAIL_DOMAIN: "example.com" })).toBe(false);
-    expect(emailDomainMessage({})).toBe("Only @sutra.ai email addresses can be used.");
-  });
+  it("names the domain in the message", () => expect(emailDomainMessage(restricted)).toBe("Only @example.com email addresses can be used."));
 });

@@ -6,17 +6,15 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "@/lib/api-client";
 import { useLiveData } from "@/lib/useLiveData";
 import type { LiveMode } from "@/lib/useLiveUpdates";
-import type { FlowerInstanceStatus } from "@/lib/flower-monitor";
 import { CriticalAlertSignal } from "@/components/features/f09-alert-signal";
 import { useNow } from "./useTvClock";
 import { TvMessage, Wall } from "./TvWall";
 import { FleetMood } from "@/components/FleetMood";
-import { WebsiteCeleryStatus } from "@/components/WebsiteCeleryStatus";
-import { isCeleryDown, loadCelery } from "@/lib/celery-client";
+import { WebsiteStatus } from "@/components/WebsiteStatus";
 import { latestAgentVersion, pageCount, pageOf, sortServersForTv, tileHealthTone } from "./helpers";
 import "./f08-wall.css";
 
-/** The NOC wall: one screen with fleet status, every server, every failing check and the Celery workers. */
+/** The NOC wall: one screen with fleet status, every server, every failing check and the websites. */
 export function TvScreen() {
   return <TvBoard />;
 }
@@ -88,7 +86,6 @@ function TvBoard() {
   const now = useNow();
   const summary = useLiveData(() => api.dashboardSummary(), "tv-summary");
   const servers = useLiveData(() => api.servers(), "tv-servers");
-  const celery = useLiveData(loadCelery, "tv-celery");
   const websites = useLiveData(() => api.websitesSummary(), "tv-websites");
   const [theme, toggleTheme] = useTheme();
   const { per, rotate } = useWallSettings();
@@ -142,8 +139,7 @@ function TvBoard() {
   const unknownCount = sorted.length - failingServers.length - warningCount - healthyCount;
   const failedChecks = sorted.reduce((a, s) => a + s.checks.failing, 0);
   const sitesDown = websites.data?.down ?? null;
-  const celeryDown = celery.data ? celery.data.filter(isCeleryDown).length : null;
-  const critical = failingServers.length > 0 || (sitesDown ?? 0) > 0 || (celeryDown ?? 0) > 0;
+  const critical = failingServers.length > 0 || (sitesDown ?? 0) > 0;
   const holding = now < holdUntil;
   const shownFrom = page * per + 1, shownTo = Math.min(sorted.length, (page + 1) * per);
 
@@ -159,7 +155,7 @@ function TvBoard() {
         <FleetMood size="compact" input={{
           loaded: servers.data !== null && summary.data !== null, servers: sorted.length, unhealthyServers: failingServers.length, openIncidents: summary.data?.incidents.open ?? 0, criticalIncidents: summary.data?.incidents.critical ?? 0,
           failingChecks: failedChecks, agentsOffline: sorted.filter((s) => s.agentStatus === "offline").length, agentsStale: sorted.filter((s) => s.agentStatus === "stale").length,
-          websitesDown: sitesDown, websitesTotal: websites.data?.total ?? 0, celeryDown, monitoringOk: summary.data ? summary.data.pipeline.status === "ok" : true,
+          websitesDown: sitesDown, websitesTotal: websites.data?.total ?? 0, monitoringOk: summary.data ? summary.data.pipeline.status === "ok" : true,
         }} />
         <div className="f08-header-right">
           <LiveBadge mode={servers.mode} stale={stale} detail={errors[0] ?? null} />
@@ -188,7 +184,6 @@ function TvBoard() {
               {failingServers.map((s) => <span key={s.id} className="f08-fab-chip"><span className="f08-dot f08-dot-critical" /><b>{s.name}</b> {s.agentStatus === "offline" ? "offline" : s.failing.length === 0 ? (s.agentStatus === "stale" ? "agent stale" : "unhealthy") : `${s.failing.length} failing`}</span>)}
               {websites.data?.items.slice(0, 5).map((w) => <span key={w.checkId} className="f08-fab-chip"><span className="f08-dot f08-dot-critical" /><b>{w.name}</b> website down</span>)}
               {(sitesDown ?? 0) > 5 && <span className="f08-fab-chip">+{(sitesDown ?? 0) - 5} more websites down</span>}
-              {celery.data?.filter(isCeleryDown).map((c) => <span key={c.name} className="f08-fab-chip"><span className="f08-dot f08-dot-critical" /><b>{c.name}</b> Celery {c.httpReachable ? "workers down" : "unreachable"}</span>)}
             </span>
           </div>
         </div>
@@ -198,10 +193,10 @@ function TvBoard() {
         {servers.data === null
           ? (servers.error ? <TvMessage tone="critical" title="Unable to load data" detail={`${servers.error}. Retrying automatically.`} /> : <TvMessage title="Loading…" />)
           : sorted.length === 0 ? (
-            // No servers: show websites/Celery only when something is down or unreadable; otherwise a plain all-clear line.
-            (sitesDown ?? 1) > 0 || (celeryDown ?? 1) > 0
-              ? <WebsiteCeleryStatus websites={websites.data} celery={celery.data} now={now} size="tv" onlyProblems />
-              : <TvMessage tone="good" title="Everything is up" detail={`No servers are enrolled. ${websites.data?.up ?? 0} website${websites.data?.up === 1 ? "" : "s"} and ${celery.data?.length ?? 0} Celery instance${celery.data?.length === 1 ? "" : "s"} are healthy.`} />
+            // No servers: show websites only when something is down or unreadable; otherwise a plain all-clear line.
+            (sitesDown ?? 1) > 0
+              ? <WebsiteStatus websites={websites.data} now={now} size="tv" onlyProblems />
+              : <TvMessage tone="good" title="Everything is up" detail={`No servers are enrolled. ${websites.data?.up ?? 0} website${websites.data?.up === 1 ? "" : "s"} are healthy.`} />
           )
           : <Wall servers={visible} now={now} latestAgent={latestAgent} />}
       </main>

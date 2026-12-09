@@ -87,9 +87,14 @@ function downloadIncidentPostmortem(
 
 type Incident = {
   id: string; checkId: string; checkName: string; checkType: string; serverId?: string; serverName?: string; hostname?: string;
-  severity: string; summary: string; status: string; openedAt: string; acknowledgedAt?: string; resolvedAt?: string; resolvedByEmail?: string; escalatedAt?: string; autoResolved?: boolean;
+  severity: string; summary: string; rootCause?: string | null; status: string; openedAt: string; acknowledgedAt?: string; resolvedAt?: string; resolvedByEmail?: string; escalatedAt?: string; autoResolved?: boolean;
 };
 type Notification = { id: string; skipReason?: string; nextAttemptAt?: string; channel: string; eventType: string; status: string; attempts: number; sentAt?: string; lastAttemptAt?: string; errorDetail?: string };
+type IncidentUpdate = { id: string; body: string; isPublic: boolean; createdAt: string; authorEmail?: string | null };
+function fmtDuration(ms: number): string {
+  const m = Math.max(0, Math.round(ms / 60000));
+  return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${m % 60}m`;
+}
 type Container = { serverId: string; name: string; image: string | null; status: string | null };
 type IncidentReport = {
   incidentName: string; issueImpact: string; whatHappened: string; resolvedBy: string;
@@ -120,6 +125,10 @@ export default function IncidentDetailPage({ params }: { params: Promise<{ id: s
   const [form, setForm] = useState({ incidentName: "", issueImpact: "", whatHappened: "", resolvedBy: "", rca: "", resolutionAction: "", incidentDate: "" });
   const [me, setMe] = useState<{ email: string } | null>(null);
   const [escalating, setEscalating] = useState(false);
+  const [updates, setUpdates] = useState<IncidentUpdate[]>([]);
+  const [updateText, setUpdateText] = useState("");
+  const [updatePublic, setUpdatePublic] = useState(false);
+  const [rootCauseDraft, setRootCauseDraft] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ tone: "good" | "critical"; text: string } | null>(null);
 
   useEffect(() => {
@@ -128,13 +137,14 @@ export default function IncidentDetailPage({ params }: { params: Promise<{ id: s
 
   useEffect(() => {
     const refresh = () => {
-      Promise.all([fetch(`/api/incidents/${id}`), fetch(`/api/incidents/${id}/notifications`), fetch("/api/docker/containers"), fetch(`/api/incidents/${id}/report`)]).then(async ([ir, nr, dr, rr]) => {
+      Promise.all([fetch(`/api/incidents/${id}`), fetch(`/api/incidents/${id}/notifications`), fetch("/api/docker/containers"), fetch(`/api/incidents/${id}/report`), fetch(`/api/incidents/${id}/updates`)]).then(async ([ir, nr, dr, rr, ur]) => {
         if (ir.status === 404) { setNotFound(true); return; }
         const ip = await ir.json() as { incident?: Incident };
         if (ip.incident) setIncident(ip.incident);
         if (nr.ok) { const np = await nr.json() as { notifications?: Notification[] }; setNotifications(np.notifications ?? []); }
         if (dr.ok) { const dp = await dr.json() as { containers?: Container[] }; setContainers(dp.containers ?? []); }
         if (rr.ok) { const rp = await rr.json() as { report?: IncidentReport | null }; setReport(rp.report ?? null); }
+        if (ur.ok) { const up = await ur.json() as { data?: { updates?: IncidentUpdate[] } }; setUpdates(up.data?.updates ?? []); }
         setReportLoaded(true);
       }).catch(() => undefined);
     };
@@ -146,6 +156,26 @@ export default function IncidentDetailPage({ params }: { params: Promise<{ id: s
   async function updateIncident(action: "acknowledge" | "resolve") {
     const response = await fetch(`/api/incidents/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action }) });
     if (response.ok && incident) setIncident({ ...incident, status: action === "resolve" ? "resolved" : "acknowledged" });
+  }
+
+  async function addUpdate(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setNotice(null);
+    const response = await fetch(`/api/incidents/${id}/updates`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ body: updateText, isPublic: updatePublic }) });
+    const payload = await response.json().catch(() => null);
+    if (!response.ok) { setNotice({ tone: "critical", text: payload?.message ?? "Could not add the update." }); return; }
+    setUpdates((u) => [...u, { id: payload.data.id, body: updateText.trim(), isPublic: updatePublic, createdAt: payload.data.createdAt, authorEmail: me?.email }]);
+    setUpdateText(""); setUpdatePublic(false);
+  }
+
+  async function saveRootCause() {
+    if (rootCauseDraft === null) return;
+    setNotice(null);
+    const response = await fetch(`/api/incidents/${id}/root-cause`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ rootCause: rootCauseDraft }) });
+    const payload = await response.json().catch(() => null);
+    if (!response.ok) { setNotice({ tone: "critical", text: payload?.message ?? "Could not save the root cause." }); return; }
+    setIncident((i) => (i ? { ...i, rootCause: payload.data.rootCause } : i));
+    setRootCauseDraft(null);
   }
 
   async function escalateIncident() {
@@ -210,6 +240,7 @@ export default function IncidentDetailPage({ params }: { params: Promise<{ id: s
     { at: incident.openedAt, label: "Incident created", detail: incident.summary },
     ...(incident.acknowledgedAt ? [{ at: incident.acknowledgedAt, label: "Acknowledged", detail: "An engineer acknowledged this incident." }] : []),
     ...(incident.resolvedAt ? [{ at: incident.resolvedAt, label: "Resolved", detail: incident.resolvedByEmail ? `Resolved by ${incident.resolvedByEmail}.` : "Auto-resolved — recovery threshold met." }] : []),
+    ...updates.map((u) => ({ at: u.createdAt, label: u.isPublic ? "Update (public)" : "Update", detail: u.body })),
     ...notifications.filter((n) => n.sentAt).map((n) => ({ at: n.sentAt!, label: `${n.channel} notification sent`, detail: `${n.eventType} event, ${NOTIFICATION_STATUS[notificationStatus(n.status)].label}` })),
   ].sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime());
 
@@ -264,6 +295,49 @@ export default function IncidentDetailPage({ params }: { params: Promise<{ id: s
                   </div>
                 </div>
               ))}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader><h2>Response times</h2></CardHeader>
+            <CardContent style={{ display: "flex", gap: 28, flexWrap: "wrap", fontSize: 12.5 }}>
+              <div><div style={{ color: "var(--text-faint)", fontSize: 10, textTransform: "uppercase" }}>Time to acknowledge (MTTA)</div><div className="mono">{incident.acknowledgedAt ? fmtDuration(new Date(incident.acknowledgedAt).getTime() - new Date(incident.openedAt).getTime()) : "not acknowledged"}</div></div>
+              <div><div style={{ color: "var(--text-faint)", fontSize: 10, textTransform: "uppercase" }}>Time to resolve (MTTR)</div><div className="mono">{incident.resolvedAt ? fmtDuration(new Date(incident.resolvedAt).getTime() - new Date(incident.openedAt).getTime()) : "ongoing"}</div></div>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <h2>Root cause</h2>
+              {rootCauseDraft === null && <Button variant="secondary" size="sm" onClick={() => setRootCauseDraft(incident.rootCause ?? "")}>{incident.rootCause ? "Edit" : "Add"}</Button>}
+            </CardHeader>
+            <CardContent>
+              {rootCauseDraft === null ? (
+                <div style={{ fontSize: 12.5, color: incident.rootCause ? undefined : "var(--text-faint)", whiteSpace: "pre-wrap" }}>{incident.rootCause ?? "No root cause recorded yet."}</div>
+              ) : (
+                <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                  <Textarea aria-label="Root cause" style={{ minHeight: 70, resize: "vertical", fontFamily: "inherit" }} maxLength={2000} value={rootCauseDraft} onChange={(e) => setRootCauseDraft(e.target.value)} />
+                  <div style={{ display: "flex", gap: 8 }}><Button variant="primary" size="sm" onClick={() => void saveRootCause()}>Save</Button><Button variant="ghost" size="sm" onClick={() => setRootCauseDraft(null)}>Cancel</Button></div>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader><h2>Updates ({updates.length})</h2></CardHeader>
+            <CardContent style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+              {updates.map((u) => (
+                <div key={u.id} style={{ fontSize: 12.5 }}>
+                  <div className="mono" style={{ color: "var(--text-faint)", fontSize: 10.5 }}>{new Date(u.createdAt).toLocaleString()}{u.authorEmail ? ` · ${u.authorEmail}` : ""}{u.isPublic ? " · public on status page" : ""}</div>
+                  <div style={{ whiteSpace: "pre-wrap" }}>{u.body}</div>
+                </div>
+              ))}
+              {updates.length === 0 && <div style={{ color: "var(--text-faint)", fontSize: 12 }}>No updates yet.</div>}
+              <form onSubmit={addUpdate} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                <Textarea aria-label="New update" placeholder="Add a note or status update" style={{ minHeight: 60, resize: "vertical", fontFamily: "inherit" }} maxLength={2000} value={updateText} onChange={(e) => setUpdateText(e.target.value)} required />
+                <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 12 }}><input type="checkbox" checked={updatePublic} onChange={(e) => setUpdatePublic(e.target.checked)} /> Also publish on public status pages that include this check</label>
+                <div><Button type="submit" variant="secondary" size="sm">Post update</Button></div>
+              </form>
             </CardContent>
           </Card>
 

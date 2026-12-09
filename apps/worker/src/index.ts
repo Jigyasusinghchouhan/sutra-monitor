@@ -5,18 +5,19 @@ import { processNotifications } from "./notifications.js";
 import { runSubscriberAlerts } from "./subscriptions.js"; // F14 per-person alerts
 import { applyRetention, maintainPartitions, rollupHourly } from "./maintenance.js";
 import { deadmanConfigured, pingDeadman } from "./deadman.js";
+import { runPostureCheck } from "./ops-posture.js";
 import { sslProbe } from "./ssl-probe.js";
+import { dnsProbe, domainProbe, effectiveIntervalSec, heartbeatProbe, probeWithConfirmation, tcpProbe, type ProbeResult } from "./extra-probes.js";
 import { decryptSecret } from "./secrets.js";
 import { safeFetch, TargetBlockedError } from "./safe-fetch.js";
 import { queueEscalations, queueReminders, agentHeartbeatProbe, agentOfflineTimeoutMs, evaluateIncident, resolveOrphanedIncidents, sweepServerHealth, sweepServerStatuses, syncAgentHeartbeatChecks, type Check } from "./incidents.js";
 export type { Check } from "./incidents.js";
 export { evaluateIncident } from "./incidents.js";
-// syncAwsChecks/syncFlowerChecks (aws-sync.ts/flower-sync.ts) are intentionally not called — AWS/celery check
+// syncAwsChecks (aws-sync.ts) is intentionally not called — AWS check
 // auto-creation is disabled on request. Agent-heartbeat checks ARE created automatically (one per live server):
-// that is the dead-agent detector (see incidents.ts), required so a silent agent can never look healthy. The AWS Servers and Celery Workers pages are unaffected — they read live data
+// that is the dead-agent detector (see incidents.ts), required so a silent agent can never look healthy. The AWS Servers page is unaffected — they read live data
 // directly, not through the checks table. Left defined, not deleted, in case this is re-enabled.
 import { syncAwsChecks } from "./aws-sync.js";
-import { syncFlowerChecks } from "./flower-sync.js";
 
 /** RDS presents a cert chained to Amazon's own CA, not a public one — the global bundle (works
  * across every region) lets us verify it instead of running with rejectUnauthorized: false. Falls
@@ -218,6 +219,9 @@ async function loadNotificationTuning(client: PoolClient): Promise<{ repeatMinut
   };
 }
 
+/** Check types the worker itself probes (everything else is reported by agents, or is the agent-heartbeat check). */
+const WORKER_RUN_TYPES = new Set(["website", "ssl", "domain", "dns", "tcp", "heartbeat"]);
+
 const lastEvaluatedResult = new Map<string, number>();
 const evaluationFailures = new Map<string, number>(); // consecutive evaluation errors per check
 const CHECK_CONCURRENCY = Number(process.env.MONITOR_CHECK_CONCURRENCY ?? 4);
@@ -230,16 +234,36 @@ async function mapLimit<T>(items: T[], limit: number, fn: (item: T) => Promise<v
 }
 
 /** Probe (network, no DB connection held) -> record result -> evaluate incident (one transaction). */
-async function runCheck(check: Check, flappingCooldownMinutes: number): Promise<boolean> {
+async function runCheck(check: Check, globalFlappingCooldownMinutes: number): Promise<boolean> {
+  const flappingCooldownMinutes = check.flapCooldownMinutes ?? globalFlappingCooldownMinutes; // per-check override
   // A check runs only once its own interval has elapsed — not every worker tick — and the last-run
   // time comes from the DB, so a restart or a second worker cannot cause an immediate re-run.
-  const dueForProbe = !check.lastProbedAt || (Date.now() - new Date(check.lastProbedAt).getTime()) >= check.intervalSec * 1000;
+  // A failing check that has not opened an incident yet is re-probed at its (shorter) retry interval; heartbeat checks are re-evaluated every ~30 s.
+  const probeIntervalSec = effectiveIntervalSec(check, check.lastStatus, Boolean(check.hasActiveIncident));
+  const dueForProbe = !check.lastProbedAt || (Date.now() - new Date(check.lastProbedAt).getTime()) >= probeIntervalSec * 1000;
+  // The idempotency bucket must use the interval actually in force, or a fast retry would be de-duplicated away.
+  const probed: Check = { ...check, intervalSec: probeIntervalSec };
   try {
     if (dueForProbe) {
-      if (check.checkType === "website" || check.checkType === "ssl") {
-        const result = check.checkType === "website" ? await websiteProbe(check) : await sslProbe(check);
+      if (WORKER_RUN_TYPES.has(check.checkType)) {
         const client = await pool.connect();
-        try { await insertResult(client, check, result); await evaluateIncident(client, check, flappingCooldownMinutes); } finally { client.release(); }
+        try {
+          const run = async (): Promise<ProbeResult> => {
+            switch (check.checkType) {
+              case "website": return (await websiteProbe(check)) as ProbeResult;
+              case "ssl": return await sslProbe(check);
+              case "domain": return await domainProbe(check);
+              case "dns": return await dnsProbe(check);
+              case "tcp": return await tcpProbe(check);
+              default: return await heartbeatProbe(client, check);
+            }
+          };
+          // Passive/slow-changing types are never re-confirmed: a missed ping or an expiry date does not flap.
+          const confirmations = ["website", "ssl", "dns", "tcp"].includes(check.checkType) ? (check.confirmations ?? 0) : 0;
+          const result = await probeWithConfirmation(run, confirmations);
+          await insertResult(client, probed, result);
+          await evaluateIncident(client, check, flappingCooldownMinutes);
+        } finally { client.release(); }
         evaluationFailures.delete(check.id);
         return true;
       }
@@ -258,7 +282,7 @@ async function runCheck(check: Check, flappingCooldownMinutes: number): Promise<
     // time we looked (the evaluation is a pure function of the check's results). This turns ~135 evaluation
     // transactions every cycle into the handful that actually have news. The map is in-memory: after a restart
     // every check is evaluated once, which is exactly what we want.
-    if (check.checkType !== "website" && check.checkType !== "ssl" && check.checkType !== "agent_heartbeat") {
+    if (!WORKER_RUN_TYPES.has(check.checkType) && check.checkType !== "agent_heartbeat") {
       const marker = check.lastProbedAt ? new Date(check.lastProbedAt).getTime() : 0;
       if (lastEvaluatedResult.get(check.id) === marker) return false;
       const client = await pool.connect();
@@ -288,9 +312,11 @@ async function runCycle() {
     const result = await client.query(
       `SELECT c.id, c.check_type AS "checkType", c.name, c.config, c.server_id AS "serverId", c.interval_sec AS "intervalSec",
               c.failure_threshold AS "failureThreshold", c.recovery_threshold AS "recoveryThreshold", c.severity,
-              latest.received_at AS "lastProbedAt"
+              c.retry_interval_sec AS "retryIntervalSec", c.confirmations, c.flap_cooldown_minutes AS "flapCooldownMinutes",
+              latest.received_at AS "lastProbedAt", latest.status AS "lastStatus",
+              EXISTS (SELECT 1 FROM incidents i WHERE i.check_id = c.id AND i.status IN ('open', 'acknowledged')) AS "hasActiveIncident"
        FROM checks c
-       LEFT JOIN LATERAL (SELECT received_at FROM check_results r WHERE r.check_id = c.id ORDER BY received_at DESC LIMIT 1) latest ON true
+       LEFT JOIN LATERAL (SELECT received_at, status FROM check_results r WHERE r.check_id = c.id ORDER BY received_at DESC LIMIT 1) latest ON true
        WHERE c.enabled = true AND c.paused_at IS NULL AND c.archived_at IS NULL`,
     );
     checks = result.rows as Check[];
@@ -325,25 +351,18 @@ async function runCycle() {
   console.log(JSON.stringify({ event: "worker_cycle", checks: checks.length, evaluated, at: lastCycleAt }));
 }
 
-/** AWS and Celery/Flower sync run independently — one source being unreachable must not block the other,
- * or stop already-healthy checks from still being evaluated and notified. */
+/** AWS sync: a source being unreachable must not stop already-healthy checks from still being evaluated and notified. */
 async function runExternalSync() {
   const client = await pool.connect();
   try {
     const tuning = await loadNotificationTuning(client);
     let awsChecks: Check[] = [];
-    let flowerChecks: Check[] = [];
     try {
       awsChecks = await syncAwsChecks(client);
     } catch (error) {
       console.error(JSON.stringify({ event: "aws_sync_error", error: error instanceof Error ? error.message : "Unknown error" }));
     }
-    try {
-      flowerChecks = await syncFlowerChecks(client);
-    } catch (error) {
-      console.error(JSON.stringify({ event: "flower_sync_error", error: error instanceof Error ? error.message : "Unknown error" }));
-    }
-    for (const check of [...awsChecks, ...flowerChecks]) {
+    for (const check of awsChecks) {
       try {
         await evaluateIncident(client, check, tuning.flappingCooldownMinutes);
       } catch (error) {
@@ -353,7 +372,7 @@ async function runExternalSync() {
     await processNotifications(client);
     lastExternalSyncAt = new Date().toISOString();
     lastExternalSyncError = null;
-    console.log(JSON.stringify({ event: "external_sync", aws: awsChecks.length, celery: flowerChecks.length, at: lastExternalSyncAt }));
+    console.log(JSON.stringify({ event: "external_sync", aws: awsChecks.length, at: lastExternalSyncAt }));
   } catch (error) {
     lastExternalSyncError = error instanceof Error ? error.message : "Unknown error";
     console.error(JSON.stringify({ event: "external_sync_error", error: lastExternalSyncError }));
@@ -502,9 +521,10 @@ async function main() {
   void loop("maintenance_partitions", 60 * 60_000, 10 * 60_000, () => runMaintenanceTask("maintenance_partitions", () => maintainPartitions(pool)));
   void loop("maintenance_rollup", 60_000, 10 * 60_000, () => runMaintenanceTask("maintenance_rollup", () => rollupHourly(pool)));
   void loop("maintenance_retention", 6 * 60 * 60_000, 60 * 60_000, () => runMaintenanceTask("maintenance_retention", () => applyRetention(pool)));
+  void loop("ops_posture", 5 * 60_000, 60_000, () => runMaintenanceTask("ops_posture", () => runPostureCheck(pool)));
   if (deadmanConfigured()) void loop("deadman", 60_000, 5 * 60_000, async () => { await runMaintenanceTask("deadman_ping", async () => { const r = await pingDeadman(pool); if (!r.pinged) throw new Error(`dead-man ping withheld: ${r.reason}`); return r; }); });
   else console.warn(JSON.stringify({ event: "deadman_disabled", note: "MONITOR_DEADMAN_URL is not set: there is no external signal if this whole host goes down" }));
-  // runExternalSync (AWS/Celery check auto-creation) intentionally not scheduled — see note above.
+  // runExternalSync (AWS check auto-creation) intentionally not scheduled — see note above.
   await loop("worker_cycle", intervalMs, 10 * 60_000, runCycle, (message) => { lastCycleError = message; });
 }
 

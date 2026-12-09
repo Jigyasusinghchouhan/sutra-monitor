@@ -23,7 +23,7 @@
 * Rotate: `OLD_KEY=… NEW_KEY=… node scripts/rotate-encryption-key.mjs` (dry run) then `--apply`, set the new key in `.env.local`, redeploy web+worker immediately after (between commit and redeploy the running services hold the old key). The script re-encrypts every secret in one transaction and verifies each round-trip first.
 * Rotate DB password, Teams/SMTP/Power Automate secrets via their owners and the Settings page. **A Teams Workflows webhook URL embeds its signature: treat it as a password and rotate it if it was ever printed in a terminal or log.**
 
-## MFA design (not yet implemented)
+## MFA design (implemented: migration 058, src/lib/mfa.ts, /api/auth/mfa, /api/me/mfa; enforcement is a DB setting under Configuration > System, default OFF; MONITOR_REQUIRE_MFA env is not used)
 
 Goal: TOTP for the `admin` role, enforced, with recovery codes.
 * Table `admin_mfa(admin_id PK, secret_ciphertext, enabled_at, last_used_step)` (secret encrypted with the same AES-GCM helper; `last_used_step` blocks code replay) and `admin_recovery_codes(admin_id, code_hash, used_at)` (10 single-use codes, hashed).
@@ -37,5 +37,4 @@ Goal: TOTP for the `admin` role, enforced, with recovery codes.
 * **DB role separation** (migration owner vs. runtime role) needs a DBA action on RDS; the audit trail is already tamper-resistant by trigger.
 * **Teams Workflows webhooks return 202 even when the card is rejected**, so "sent" means "accepted by the webhook", not "seen by a human". The external dead-man switch and host watchdog exist for exactly this class of silent failure.
 * CSP still allows inline scripts/styles (Next.js requirement without a nonce pipeline).
-* `apps/flower-monitor/config.ini` (git-ignored) holds plaintext Flower credentials, and the monitor is now strictly read-only (no SSH or service control); rotate them and stop using it.
 * Dev-only npm advisory (`braces`, via eslint) — not in the runtime image.

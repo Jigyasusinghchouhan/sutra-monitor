@@ -21,7 +21,6 @@ const nav: NavLeaf[] = [
   { href: "/", label: "Dashboard", Icon: IconGrid },
   { href: "/servers", label: "Servers", Icon: IconServer, badgeKey: "servers" },
   { href: "/agents", label: "Agents", Icon: IconWifi, badgeKey: "agents" },
-  { href: "/celery-workers", label: "Celery Workers", Icon: IconZap },
   { href: "/websites", label: "Websites", Icon: IconExternalLink },
   { href: "/incidents", label: "Incidents", Icon: IconAlertTriangle, badgeKey: "incidents" },
   { href: "/notifications", label: "Notifications", Icon: IconBell, badgeKey: "notifications" },

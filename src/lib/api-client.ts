@@ -3,10 +3,11 @@
 import type { CommandType } from "@/lib/agent-commands";
 import type { NotificationSchedule } from "../../apps/worker/src/notification-schedule";
 import type {
-  AgentsResponse, CheckDto, ChecksSummary, ComponentCounts, DashboardSummaryDto, DockerDto, DockerImageDto, DockerNetworkDto, DockerVolumeDto, IncidentDto, MetricsDto,
+  AgentsResponse, CheckDto, ChecksSummary, ComponentCounts, DashboardSummaryDto, HostDto, DockerDto, DockerImageDto, DockerNetworkDto, DockerVolumeDto, IncidentDto, MetricsDto,
   NotificationChannelStats, NotificationDto, Pm2Response, ServerConfigurationDto, ServerConfigurationUpdate, ServerDto, ServiceDto, StatusEventDto, SystemdUnitDto,
 } from "./api-types";
 import type { Hosting } from "./status";
+import type { OsFamily } from "./os-family";
 import type { ServerRollups } from "./server-rollups";
 import type { WebsiteSummary } from "./website-summary";
 
@@ -62,7 +63,7 @@ const qs = (params: Record<string, string | number | undefined | null>) => {
 };
 
 export type MetricsRange = "1H" | "6H" | "24H" | "7D" | "30D";
-export type ServerCreateBody = { displayName: string; hostname: string; hosting: Hosting; awsInstanceId?: string; awsRegion?: string; environment?: string };
+export type ServerCreateBody = { displayName: string; hostname: string; hosting: Hosting; awsInstanceId?: string; awsRegion?: string; environment?: string; osFamily?: OsFamily };
 
 export type NotificationScheduleView = { configured: boolean; schedule: NotificationSchedule; paused: boolean; description: string; localNow: { weekday: number; time: string } };
 
@@ -76,6 +77,9 @@ export const api = {
   createEnrollment: (id: string) => request<{ token: string; expiresAt: string }>("POST", `/servers/${id}/enrollment`),
 
   docker: (id: string, status?: string) => request<{ containers: DockerDto[]; counts: ComponentCounts }>("GET", `/servers/${id}/docker${qs({ status })}`),
+  host: (id: string) => request<HostDto>("GET", `/servers/${id}/host`),
+  /** "Monitor this" on a Windows service / launchd job: creates the agent-evaluated check (POST /api/checks). */
+  monitorHostService: (serverId: string, kind: "windows_service" | "launchd_job", name: string) => request<unknown>("POST", "/checks", { checkType: kind, name: `${kind === "windows_service" ? "Windows service" : "launchd"}: ${name}`.slice(0, 120), serverId, config: kind === "windows_service" ? { service: name } : { label: name }, intervalSec: 60 }),
   services: (id: string, filter: { status?: string; kind?: string } = {}) => request<{ services: ServiceDto[]; counts: ComponentCounts }>("GET", `/servers/${id}/services${qs(filter)}`),
   metrics: (id: string, range: MetricsRange = "24H") => request<MetricsDto>("GET", `/servers/${id}/metrics${qs({ range })}`),
   websitesSummary: () => request<WebsiteSummary>("GET", "/websites/summary"),

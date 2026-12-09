@@ -19,7 +19,7 @@ describe("F13 install command builder", () => {
     ].join("\n"));
   });
 
-  it("uses the published image name", () => expect(AGENT_IMAGE).toBe("jigyasuchouhan/monitor-agent:latest"));
+  it("uses the published image name", () => expect(AGENT_IMAGE).toBe("jigyasusinghchouhan/monitor-agent:latest"));
 
   it("builds the Docker-only command without host access", () => {
     expect(buildInstallCommand({ method: "docker", origin: ORIGIN, token: "abc_DEF-123" })).toBe([

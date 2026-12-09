@@ -1,0 +1,16 @@
+# Local development database only (the production docker-compose.yml runs web + worker against RDS).
+#   docker compose -f docker-compose.dev.yml up -d
+#   then: DATABASE_URL=postgres://postgres:sutra_local_pw@127.0.0.1:5432/sutra_monitor DATABASE_SSL=disable node scripts/migrate.mjs
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: sutra_local_pw
+      POSTGRES_DB: sutra_monitor
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - sutra-dev-pgdata:/var/lib/postgresql/data
+volumes:
+  sutra-dev-pgdata:

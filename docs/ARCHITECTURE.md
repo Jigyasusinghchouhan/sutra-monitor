@@ -24,6 +24,19 @@
    open/resolve incident **and** its notification rows commit together. One active incident per check (partial unique index).
 4. **Notification delivery** is a leased state machine (below). Channels: Teams, SMTP, Power Automate (+ a separate escalation webhook).
 
+## Check types and false-alert reduction
+
+Worker-run (no server): `website`, `ssl` (cert expiry, `warnDays`), `domain` (registration expiry via RDAP, rdap.org -> registry, `warnDays`), `dns` (resolve a record type, optional expected value),
+`tcp` (connect to host:port), `heartbeat` (passive cron check-in). Every outbound probe is SSRF-guarded (`validateTargetHost` at save time, `guardedLookup`/`safeFetch` at connect time; DNS probes
+refuse internal names). Code: `apps/worker/src/extra-probes.ts`.
+
+* **Heartbeat/cron:** the job calls `GET|POST /api/heartbeat/<token>` (token shown once; only its SHA-256 is stored in `checks.heartbeat_token_hash`; rotate via
+  `POST /api/checks/{id}/heartbeat-token`). The ping bumps `checks.last_ping_at`; the worker re-evaluates every 30 s and records `fail` when no ping arrived within `interval_sec` (expected period) +
+  `config.graceSec`. Before the first ping the result is `unknown` until the window passes.
+* **False-alert reduction** (per check, all optional; the incident state machine itself is unchanged: `failure_threshold` consecutive failures open, `recovery_threshold` consecutive OKs resolve):
+  `failure_threshold` (default 2; 1 for heartbeat) is the retry count; `retry_interval_sec` re-probes a failing check sooner until the threshold is reached (not once an incident is open);
+  `confirmations` (0-3) re-probes immediately (2 s apart) and records a failure only if every re-probe also fails; `flap_cooldown_minutes` overrides the global flapping cooldown (NULL = global).
+
 ## Notification state machine (`notifications.status`)
 
 ```
@@ -64,7 +77,7 @@ being monitored"). Revoking a server archives that check, resolves its incident 
 | Audit log | `audit_log` (append-only by trigger) | 400 days (purge allowed only beyond that) |
 | Sessions / login attempts / resource metrics | tables | expired+1 day / 30 days / 30 days |
 
-All knobs are `RETENTION_*` environment variables (`apps/worker/src/maintenance.ts`).
+Defaults come from `RETENTION_*` env vars (`apps/worker/src/retention-config.ts`); admins can override them under Configuration > System (stored in `system_settings`, applied at the next 6-hourly run). Storage usage is shown on the same page.
 
 ## Schema management
 
@@ -73,4 +86,4 @@ advisory lock, refuses to run if an applied file changed. Adopting the existing 
 `node scripts/migrate.mjs --baseline-through 030_log_requests.sql`, then run normally. `scripts/partition-check-results.mjs` is the one-time
 online cutover of `check_results` to the partitioned table (see RUNBOOK).
 
-> Public URL: https://sutra.breezestay.in (nginx alias app-infra.sutra.breezestay.in kept for enrolled agents). `NEXT_PUBLIC_APP_URL` is read at runtime by the web and worker containers.
+> Public URL: https://monitor.example.com (nginx alias legacy.monitor.example.com kept for enrolled agents). `NEXT_PUBLIC_APP_URL` is read at runtime by the web and worker containers.

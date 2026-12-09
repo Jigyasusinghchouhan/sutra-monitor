@@ -1,15 +1,16 @@
 import type { PoolClient } from "pg";
 import { CONTAINER_NAME_RE, PM2_NAME_RE, PM2_OWNER_RE, UNIT_NAME_RE } from "@/lib/check-validation";
+import { isOsFamily } from "@/lib/os-family";
 import { categorize, type ComponentCategory } from "@/lib/components";
 import { CATEGORY_TO_KEY, categoryEnabled, checkCategory, normalizeMonitoring, type MonitoringConfig, type MonitoringKey } from "@/lib/component-status";
 
 export const FREQUENCY_VALUES = [10, 30, 60, 300] as const;
 export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-export const AGENT_CHECK_TYPES = ["systemd_service", "systemd_timer", "docker_container", "pm2_process"] as const;
+export const AGENT_CHECK_TYPES = ["systemd_service", "systemd_timer", "docker_container", "pm2_process", "windows_service", "launchd_job"] as const;
 
 export class ConfigError extends Error { constructor(message: string, public status = 400) { super(message); } }
 
-export type DetailsUpdate = Partial<{ displayName: string; hostname: string; environment: string; awsInstanceId: string | null; awsRegion: string | null; checkIntervalSec: number }>;
+export type DetailsUpdate = Partial<{ displayName: string; hostname: string; environment: string; awsInstanceId: string | null; awsRegion: string | null; checkIntervalSec: number; osFamily: string | null }>;
 
 /** Edits server details + frequency on a transaction client. Throws ConfigError on invalid input. Returns the changed field names. */
 export async function applyServerDetails(client: PoolClient, id: string, body: DetailsUpdate): Promise<string[]> {
@@ -38,6 +39,10 @@ export async function applyServerDetails(client: PoolClient, id: string, body: D
     const v = typeof body.awsRegion === "string" ? body.awsRegion.trim() : "";
     if (v && !/^[a-z]{2}(-[a-z]+)+-\d{1,2}$/.test(v)) throw new ConfigError("Invalid AWS region.");
     add("aws_region", v || null, "awsRegion");
+  }
+  if (body.osFamily !== undefined) {
+    if (body.osFamily !== null && !isOsFamily(body.osFamily)) throw new ConfigError("osFamily must be linux, windows, macos or docker.");
+    add("os_family", body.osFamily, "osFamily");
   }
   let frequency: number | null = null;
   if (body.checkIntervalSec !== undefined) {

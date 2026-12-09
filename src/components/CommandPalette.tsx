@@ -38,7 +38,6 @@ const staticTargets: PaletteItem[] = [
   { group: "Navigate", label: "Notification Channels", href: "/notifications", Icon: IconBell },
   { group: "Navigate", label: "System Configuration", href: "/configuration", Icon: IconSettings },
   { group: "Navigate", label: "User Profile & Security", href: "/profile", Icon: IconUsers },
-  { group: "Navigate", label: "Celery Workers", href: "/celery-workers", Icon: IconZap },
   { group: "Help", label: "Keyboard Shortcuts", href: "#sutra-shortcuts", Icon: IconCommand },
 ];
 

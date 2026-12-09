@@ -15,7 +15,7 @@ import { getCurrentAdmin } from "@/lib/auth";
  */
 export type Permission =
   | "session"            // any signed-in user (own profile / own password change)
-  | "tv:read"            // only what the /tv wall needs (summary, servers list, websites, celery, per-server docker/services/metrics, live stream)
+  | "tv:read"            // only what the /tv wall needs (summary, servers list, websites, per-server docker/services/metrics, live stream)
   | "monitoring:read"    // servers, checks, incidents, uptime, docker/systemd inventory
   | "audit:read"
   | "logs:read"          // raw host/container logs may contain secrets or PII
@@ -35,7 +35,7 @@ const ROLE_PERMISSIONS: Record<Role, ReadonlySet<Permission> | "all"> = {
   tv: new Set<Permission>(["session", "tv:read"]),
 };
 
-export type AuthorizedAdmin = { id: string; email: string; role: Role; mustChangePassword: boolean };
+export type AuthorizedAdmin = { id: string; email: string; role: Role; mustChangePassword: boolean; mfaEnrollmentRequired?: boolean };
 
 export function roleHas(role: string, permission: Permission): boolean {
   const granted = ROLE_PERMISSIONS[role as Role];
@@ -46,6 +46,8 @@ export function roleHas(role: string, permission: Permission): boolean {
 type Options = {
   /** Only the password-change flow and /auth/me may be used while a password change is pending. */
   allowMustChange?: boolean;
+  /** MFA enrollment (and /auth/me) must stay reachable while enrollment is mandatory but not yet done. */
+  allowMfaEnrollment?: boolean;
 };
 
 /**
@@ -61,6 +63,9 @@ export async function authorize(
   if (!admin) return { error: NextResponse.json({ error: "Unauthorized" }, { status: 401 }) };
   if (admin.mustChangePassword && !options.allowMustChange) {
     return { error: NextResponse.json({ error: "Password change required.", code: "PASSWORD_CHANGE_REQUIRED" }, { status: 403 }) };
+  }
+  if (admin.mfaEnrollmentRequired && !options.allowMfaEnrollment) {
+    return { error: NextResponse.json({ error: "Two-factor authentication must be set up before continuing.", code: "MFA_ENROLLMENT_REQUIRED" }, { status: 403 }) };
   }
   if (!roleHas(admin.role, permission)) {
     return { error: NextResponse.json({ error: "Forbidden" }, { status: 403 }) };

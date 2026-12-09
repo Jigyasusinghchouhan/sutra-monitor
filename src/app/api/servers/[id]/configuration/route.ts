@@ -37,7 +37,7 @@ export async function PUT(request: NextRequest, { params }: Ctx) {
     const exists = await client.query("SELECT 1 FROM servers WHERE id = $1 AND revoked_at IS NULL FOR UPDATE", [id]);
     if (exists.rowCount !== 1) throw new ConfigError("Server not found.", 404);
     const details: DetailsUpdate = {};
-    for (const k of ["displayName", "hostname", "environment", "awsInstanceId", "awsRegion", "checkIntervalSec"] as const) if (body[k] !== undefined) (details as Record<string, unknown>)[k] = body[k];
+    for (const k of ["displayName", "hostname", "environment", "awsInstanceId", "awsRegion", "checkIntervalSec", "osFamily"] as const) if (body[k] !== undefined) (details as Record<string, unknown>)[k] = body[k];
     const fields = await applyServerDetails(client, id, details);
     if (fields.length > 0) changes.fieldsChanged = fields;
     for (const key of KEYS) {

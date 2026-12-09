@@ -6,6 +6,7 @@ import type { ServerDto } from "@/lib/api-types";
 import { AGENT_STATUS, HEALTH_STATUS, heartbeatAgeLabel } from "@/lib/status";
 import { pct, sumCounts } from "@/lib/ui-format";
 import { HostingTag } from "./Badges";
+import { OsBadge } from "./OsBadge";
 import { NotificationsPausedBadge } from "./NotificationsPausedBadge";
 import { HealthPopover } from "./HealthIndicator";
 import { Dot, Meter } from "./viz";
@@ -67,7 +68,7 @@ export function ServerCard({ server: r, actions }: { server: ServerDto; actions?
         <span className="srv-head">
           <span className={`health-dot ${r.healthStatus}`} aria-hidden="true" />
           <span className="srv-name" title={r.name}>{r.name}</span>
-          <HostingTag value={r.environment} />
+          <HostingTag value={r.environment} /><OsBadge value={r.osFamily} />
           <NotificationsPausedBadge schedule={r.notificationSchedule} compact />
           {isUnhealthy && (
             <span className="srv-paged-beacon" title="Alert: Server requires attention">

@@ -145,3 +145,34 @@ describe.skipIf(!hasDb)("default OS units (real Postgres)", () => {
     expect(checks.rows.map((r) => r.name)).toEqual(["cron.service", "nginx.service"]);
   });
 });
+
+describe.skipIf(!hasDb)("agent heartbeat host inventory (real Postgres)", () => {
+  beforeEach(async () => { await setup(); await pool.query("TRUNCATE server_host_services, server_top_processes, server_volumes, server_listening_ports, server_net_interfaces, server_scheduled_tasks"); });
+  const win = (n: number) => ({
+    collectors: { systemd: null, docker: true, pm2: true, hostServices: true },
+    docker: [], systemd: { services: [], timers: [] },
+    hostInventory: {
+      services: { kind: "windows_service", ok: true, items: Array.from({ length: n }, (_, i) => ({ name: `svc${i}`, displayName: "d", state: "running", startType: "automatic" })) },
+      topProcesses: { ok: true, items: [{ pid: 1, name: "node", cpuPercent: 3, memMb: 100 }] },
+      volumes: { ok: true, items: [{ mount: "C:\\", totalGb: 100, usedGb: 40, percent: 40 }] },
+      system: { bootTime: "2026-12-01T00:00:00Z", uptimeSec: 3600 },
+    },
+  });
+
+  it("stores Windows services outside systemd, prunes stale rows, and raises no collector alert for systemd:null", async () => {
+    expect((await beat(2000, win(5))).status).toBe(200);
+    expect((await beat(2001, win(3))).status).toBe(200);
+    expect((await pool.query("SELECT count(*)::int n FROM server_host_services WHERE kind = 'windows_service'")).rows[0].n).toBe(3);
+    expect((await pool.query("SELECT count(*)::int n FROM server_systemd_units")).rows[0].n).toBe(0);
+    expect((await pool.query("SELECT count(*)::int n FROM server_top_processes")).rows[0].n).toBe(1);
+    expect((await pool.query("SELECT uptime_sec::int u FROM servers WHERE id = $1", [serverId])).rows[0].u).toBe(3600);
+    expect((await pool.query("SELECT count(*)::int n FROM system_alerts WHERE kind = $1 AND resolved_at IS NULL", [`agent_collector:${serverId}`])).rows[0].n).toBe(0);
+  });
+
+  it("keeps stored rows when the agent reports a section as failed", async () => {
+    await beat(2000, win(4));
+    const failed = win(0); failed.hostInventory.services = { kind: "windows_service", ok: false, items: [] };
+    await beat(2001, failed);
+    expect((await pool.query("SELECT count(*)::int n FROM server_host_services")).rows[0].n).toBe(4);
+  });
+});
