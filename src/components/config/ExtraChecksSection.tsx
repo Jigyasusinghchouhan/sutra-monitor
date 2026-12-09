@@ -17,7 +17,7 @@ type ExtraCheck = {
   latestStatus?: "ok" | "fail" | "unknown"; latestDetail?: Record<string, unknown>; lastObservedAt?: string; lastPingAt?: string | null;
 };
 
-const SHOWN = new Set<string>(["domain", "dns", "tcp", "heartbeat"]); // ssl checks already appear in the websites list above
+const SHOWN = new Set<string>(["domain", "dns", "tcp", "ping", "snmp", "heartbeat"]); // ssl checks already appear in the websites list above
 
 function target(check: ExtraCheck): string {
   const c = check.config;
@@ -110,11 +110,23 @@ export default function ExtraChecksSection() {
               <div className="field"><Label>Name</Label><Input value={form.name} onChange={(e) => set("name", e.target.value)} maxLength={120} /></div>
             </div>
             {form.type === "domain" && <div className="field"><Label>Domain</Label><Input placeholder="example.com" value={form.domain} onChange={(e) => set("domain", e.target.value)} /></div>}
-            {(form.type === "ssl" || form.type === "dns" || form.type === "tcp") && (
+            {(form.type === "ssl" || form.type === "dns" || form.type === "tcp" || form.type === "ping" || form.type === "snmp") && (
               <div className="form-grid-2">
                 <div className="field"><Label>Hostname</Label><Input placeholder="example.com" value={form.hostname} onChange={(e) => set("hostname", e.target.value)} /></div>
-                {form.type !== "dns" && <div className="field"><Label>Port {form.type === "ssl" && <span className="hint">(default 443)</span>}</Label><Input inputMode="numeric" value={form.port} onChange={(e) => set("port", e.target.value)} /></div>}
+                {form.type !== "dns" && form.type !== "ping" && <div className="field"><Label>Port {form.type === "ssl" && <span className="hint">(default 443)</span>}{form.type === "snmp" && <span className="hint">(default 161)</span>}</Label><Input inputMode="numeric" value={form.port} onChange={(e) => set("port", e.target.value)} /></div>}
               </div>
+            )}
+            {form.type === "snmp" && (
+              <>
+                <div className="form-grid-2">
+                  <div className="field"><Label>SNMP community <span className="hint">(read-only, default public; stored encrypted)</span></Label><Input type="password" autoComplete="off" value={form.community} onChange={(e) => set("community", e.target.value)} /></div>
+                  <div className="field"><Label>OID <span className="hint">(default sysUpTime 1.3.6.1.2.1.1.3.0)</span></Label><Input value={form.oid} onChange={(e) => set("oid", e.target.value)} /></div>
+                </div>
+                <div className="form-grid-2">
+                  <div className="field"><Label>Alert if value below <span className="hint">(optional)</span></Label><Input inputMode="decimal" value={form.snmpMin} onChange={(e) => set("snmpMin", e.target.value)} /></div>
+                  <div className="field"><Label>Alert if value above <span className="hint">(optional)</span></Label><Input inputMode="decimal" value={form.snmpMax} onChange={(e) => set("snmpMax", e.target.value)} /></div>
+                </div>
+              </>
             )}
             {form.type === "dns" && (
               <div className="form-grid-2">

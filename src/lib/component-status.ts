@@ -82,6 +82,8 @@ export function healthReason(checkType: string, component: string, state: { stat
     case "domain": return `Domain ${component} is expiring or its registration lookup is failing`;
     case "dns": return `DNS resolution for ${component} is failing`;
     case "tcp": return `TCP port ${component} is unreachable`;
+    case "ping": return `${component} is not answering ping`;
+    case "snmp": return `SNMP polling of ${component} is failing`;
     case "heartbeat": return `${component} missed its expected check-in`;
     default: return `${component} is failing`;
   }

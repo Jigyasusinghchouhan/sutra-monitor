@@ -8,6 +8,7 @@ import { deadmanConfigured, pingDeadman } from "./deadman.js";
 import { runPostureCheck } from "./ops-posture.js";
 import { sslProbe } from "./ssl-probe.js";
 import { dnsProbe, domainProbe, effectiveIntervalSec, heartbeatProbe, probeWithConfirmation, tcpProbe, type ProbeResult } from "./extra-probes.js";
+import { pingProbe, snmpProbe } from "./network-probes.js";
 import { decryptSecret } from "./secrets.js";
 import { safeFetch, TargetBlockedError } from "./safe-fetch.js";
 import { queueEscalations, queueReminders, agentHeartbeatProbe, agentOfflineTimeoutMs, evaluateIncident, resolveOrphanedIncidents, sweepServerHealth, sweepServerStatuses, syncAgentHeartbeatChecks, type Check } from "./incidents.js";
@@ -220,7 +221,7 @@ async function loadNotificationTuning(client: PoolClient): Promise<{ repeatMinut
 }
 
 /** Check types the worker itself probes (everything else is reported by agents, or is the agent-heartbeat check). */
-const WORKER_RUN_TYPES = new Set(["website", "ssl", "domain", "dns", "tcp", "heartbeat"]);
+const WORKER_RUN_TYPES = new Set(["website", "ssl", "domain", "dns", "tcp", "heartbeat", "ping", "snmp"]);
 
 const lastEvaluatedResult = new Map<string, number>();
 const evaluationFailures = new Map<string, number>(); // consecutive evaluation errors per check
@@ -255,11 +256,13 @@ async function runCheck(check: Check, globalFlappingCooldownMinutes: number): Pr
               case "domain": return await domainProbe(check);
               case "dns": return await dnsProbe(check);
               case "tcp": return await tcpProbe(check);
+              case "ping": return await pingProbe(check);
+              case "snmp": return await snmpProbe(check);
               default: return await heartbeatProbe(client, check);
             }
           };
           // Passive/slow-changing types are never re-confirmed: a missed ping or an expiry date does not flap.
-          const confirmations = ["website", "ssl", "dns", "tcp"].includes(check.checkType) ? (check.confirmations ?? 0) : 0;
+          const confirmations = ["website", "ssl", "dns", "tcp", "ping", "snmp"].includes(check.checkType) ? (check.confirmations ?? 0) : 0;
           const result = await probeWithConfirmation(run, confirmations);
           await insertResult(client, probed, result);
           await evaluateIncident(client, check, flappingCooldownMinutes);
