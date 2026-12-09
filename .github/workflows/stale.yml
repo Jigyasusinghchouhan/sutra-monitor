@@ -1,0 +1,14 @@
+name: Stale
+on:
+  schedule: [{ cron: "0 3 * * *" }]
+permissions: { issues: write, pull-requests: write }
+jobs:
+  stale:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/stale@v9
+        with:
+          days-before-stale: 60
+          days-before-close: 14
+          exempt-issue-labels: security,pinned,help wanted
+          stale-issue-message: This issue has had no activity for 60 days and will close in 14 unless it is updated.
