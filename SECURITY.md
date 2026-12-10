@@ -13,3 +13,7 @@ The threat model, controls, secrets handling and MFA design are documented in [d
 
 ## Hardening checklist for operators
 Run behind TLS, set `MONITOR_ENCRYPTION_KEY`, enable admin MFA enforcement, restrict who can create accounts (`MONITOR_ALLOWED_EMAIL_DOMAIN`), set `MONITOR_DEADMAN_URL`, and keep dependencies updated.
+
+## Repository protections
+
+`main` and `v*` release tags are protected by GitHub rulesets (`.github/rulesets/`): pull requests only, code-owner approval, passing CI, signed commits, linear history, no force-push or deletion. CodeQL, secret scanning with push protection, Dependabot, dependency review and OpenSSF Scorecard run continuously. Releases ship with an SBOM and build-provenance attestation.
