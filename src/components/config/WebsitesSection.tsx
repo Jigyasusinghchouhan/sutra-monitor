@@ -75,6 +75,7 @@ export default function WebsitesSection() {
     }
     if (sr && sr.ok) {
       const sp = await sr.json() as { success?: boolean; data?: { streaks: Record<string, WebsiteStreakInfo>; ssl: Record<string, SslCertificateInfo> } };
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the API wraps the payload as {data} or returns it bare
       const d = sp.data ?? (sp as any);
       if (d.streaks) setStreaks(d.streaks);
       if (d.ssl) setSslInfo(d.ssl);

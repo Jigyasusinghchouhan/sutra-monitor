@@ -180,7 +180,7 @@ export default function ApiFlowSection() {
                 onRemove={() => setForm({ ...form, steps: form.steps.filter((_, j) => j !== i) })}
                 onMove={(dir) => { const steps = [...form.steps]; const [m] = steps.splice(i, 1); steps.splice(i + dir, 0, m); setForm({ ...form, steps }); }} />
             ))}
-            <div><Button variant="secondary" size="sm" disabled={form.steps.length >= 10} onClick={() => setForm({ ...form, steps: [...form.steps, emptyStep()] })}>Add step</Button></div>
+            <div><Button type="button" variant="secondary" size="sm" disabled={form.steps.length >= 10} onClick={() => setForm({ ...form, steps: [...form.steps, emptyStep()] })}>Add step</Button></div>
             {error && <p role="alert" style={{ color: "var(--critical-text)", fontSize: 12, margin: 0 }}>{error}</p>}
             <div><Button type="submit" variant="primary" disabled={saving}>{saving ? "Saving..." : editingId ? "Save changes" : "Create flow"}</Button></div>
           </form>

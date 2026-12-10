@@ -1,3 +1,4 @@
+/* eslint-disable react-hooks/immutability -- local accumulators inside useMemo; they never escape the callback */
 "use client";
 
 import Link from "next/link";

@@ -96,6 +96,7 @@ export default function CheckDetailPage({ params }: { params: Promise<{ id: stri
         if (rr.ok) { const rp = await rr.json() as { results?: Result[] }; setResults(rp.results ?? []); }
         if (sr && sr.ok) {
           const sp = await sr.json() as { data?: { streaks: Record<string, { since: string }>; ssl: Record<string, SslCertificateInfo> } };
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the API wraps the payload as {data} or returns it bare
           const d = sp.data ?? (sp as any);
           if (d?.streaks?.[id]?.since) setStreakSince(d.streaks[id].since);
           if (d?.ssl?.[id]) setSslCert(d.ssl[id]);

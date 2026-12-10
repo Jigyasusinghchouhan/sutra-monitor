@@ -20,6 +20,7 @@ export function OnCallChip({ email, override = false }: { email: string | null; 
 export function OnCallTimeline({ segments, order }: { segments: TimelineSegment[]; order: string[] }) {
   if (segments.length === 0) return <p className="muted" style={{ fontSize: 12.5, margin: 0 }}>Nobody is scheduled in the next 4 weeks.</p>;
   const from = new Date(segments[0].start).getTime();
+  // eslint-disable-next-line react-hooks/purity -- the timeline is positioned relative to the current time
   const start = Math.min(from, Date.now());
   const end = start + 28 * 86_400_000;
   const pct = (t: number) => `${Math.max(0, Math.min(100, ((t - start) / (end - start)) * 100))}%`;
@@ -37,6 +38,7 @@ export function OnCallTimeline({ segments, order }: { segments: TimelineSegment[
           );
         })}
         {[7, 14, 21].map((d) => <div key={d} style={{ position: "absolute", top: 0, bottom: 0, left: pct(start + d * 86_400_000), borderLeft: "1px dashed rgba(255,255,255,.5)" }} />)}
+        {/* eslint-disable-next-line react-hooks/purity -- the timeline is positioned relative to the current time */}
         <div title="Now" style={{ position: "absolute", top: 0, bottom: 0, left: pct(Date.now()), borderLeft: "2px solid var(--text-primary, #fff)" }} />
       </div>
       <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, marginTop: 2 }} className="muted">

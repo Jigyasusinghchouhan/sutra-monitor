@@ -172,10 +172,16 @@ export default function ExtraChecksSection() {
               </div>
             )}
             {form.type === "snmp" && (
-              <div className="form-grid-2">
-                <div className="field"><Label>OID</Label><Input className="mono" placeholder="1.3.6.1.2.1.1.3.0" value={form.oid} onChange={(e) => set("oid", e.target.value)} /></div>
-                <div className="field"><Label>Community string <span className="hint">(SNMP v2c, read-only)</span></Label><Input autoComplete="off" value={form.community} onChange={(e) => set("community", e.target.value)} /></div>
-              </div>
+              <>
+                <div className="form-grid-2">
+                  <div className="field"><Label>SNMP community <span className="hint">(read-only, default public; stored encrypted)</span></Label><Input type="password" autoComplete="off" value={form.community} onChange={(e) => set("community", e.target.value)} /></div>
+                  <div className="field"><Label>OID <span className="hint">(default sysUpTime 1.3.6.1.2.1.1.3.0)</span></Label><Input value={form.oid} onChange={(e) => set("oid", e.target.value)} /></div>
+                </div>
+                <div className="form-grid-2">
+                  <div className="field"><Label>Alert if value below <span className="hint">(optional)</span></Label><Input inputMode="decimal" value={form.snmpMin} onChange={(e) => set("snmpMin", e.target.value)} /></div>
+                  <div className="field"><Label>Alert if value above <span className="hint">(optional)</span></Label><Input inputMode="decimal" value={form.snmpMax} onChange={(e) => set("snmpMax", e.target.value)} /></div>
+                </div>
+              </>
             )}
             {form.type === "dns" && (
               <div className="form-grid-2">

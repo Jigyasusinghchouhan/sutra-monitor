@@ -1,4 +1,5 @@
 import { validateSnmpInterfacesFields } from "./snmp-config";
+import { encryptSecret } from "./secrets";
 import { LAUNCHD_LABEL_RE, WINDOWS_SERVICE_NAME_RE } from "./host-inventory";
 import { validateApiFlowConfig } from "./api-flow-config";
 import { validateResolvedTarget, validateTargetHost, validateTargetUrl } from "../../apps/worker/src/net-guard";
@@ -138,6 +139,36 @@ export async function validateCheckConfig(checkType: string, input: unknown, exi
     const resolved = await validateResolvedTarget(hostname);
     if (!resolved.ok) return fail(resolved.error);
     return validateSnmpInterfacesFields(c, hostname);
+  }
+
+  if (checkType === "ping" || checkType === "snmp") {
+    const hostname = str(c.hostname, 253)?.trim();
+    if (!hostname) return fail("A hostname or IP address is required.");
+    if (!/^[A-Za-z0-9][A-Za-z0-9.:-]{0,252}$/.test(hostname)) return fail("Hostname must be a bare host name or IP address.");
+    const host = validateTargetHost(hostname);
+    if (!host.ok) return fail(host.error);
+    const resolved = await validateResolvedTarget(hostname);
+    if (!resolved.ok) return fail(resolved.error);
+    if (checkType === "ping") {
+      const count = c.count === undefined || c.count === "" ? 3 : Number(c.count);
+      if (!Number.isInteger(count) || count < 1 || count > 10) return fail("Ping count must be between 1 and 10.");
+      return { ok: true, config: { hostname, count } };
+    }
+    const port = c.port === undefined || c.port === "" ? 161 : Number(c.port);
+    if (!Number.isInteger(port) || port < 1 || port > 65535) return fail("Port must be between 1 and 65535.");
+    const oid = c.oid === undefined || c.oid === "" ? "1.3.6.1.2.1.1.3.0" : str(c.oid, 200)?.trim();
+    if (!oid || !/^[0-2](\.\d{1,9}){3,40}$/.test(oid)) return fail("OID must look like 1.3.6.1.2.1.1.3.0.");
+    const config: Record<string, unknown> = { hostname, port, oid, version: c.version === "1" ? "1" : "2c" };
+    for (const key of ["min", "max"] as const) {
+      if (c[key] === undefined || c[key] === "") continue;
+      const n = Number(c[key]);
+      if (!Number.isFinite(n)) return fail(`${key} must be a number.`);
+      config[key] = n;
+    }
+    const community = c.community === undefined || c.community === "" ? "public" : str(c.community, 128);
+    if (!community || /[\x00-\x1f]/.test(community)) return fail("SNMP community is limited to 128 characters.");
+    config.communityCiphertext = encryptSecret(community);
+    return { ok: true, config };
   }
 
   if (checkType === "heartbeat") {

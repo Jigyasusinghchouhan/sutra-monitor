@@ -249,7 +249,7 @@ describe("api_flow config validation", () => {
     const first = await validateCheckConfig("api_flow", base());
     if (!first.ok) throw new Error("setup");
     const edited = base();
-    edited.steps[0].headers[0] = { name: "X-Api-Key", value: "", secret: true };
+    edited.steps[0]!.headers![0] = { name: "X-Api-Key", value: "", secret: true };
     const again = await validateCheckConfig("api_flow", edited, first.config);
     expect(again.ok).toBe(true);
     if (again.ok) expect((again.config.steps as any[])[0].headers[0].valueCiphertext).toBe((first.config.steps as any[])[0].headers[0].valueCiphertext);

@@ -15,6 +15,7 @@ import { runK8sChecks } from "./k8s-checks.js";
 import { sslProbe } from "./ssl-probe.js";
 import { snmpInterfacesProbe } from "./snmp-interfaces.js";
 import { dnsProbe, domainProbe, effectiveIntervalSec, heartbeatProbe, probeWithConfirmation, tcpProbe, type ProbeResult } from "./extra-probes.js";
+import { pingProbe, snmpProbe } from "./network-probes.js";
 import { decryptSecret } from "./secrets.js";
 import { apiFlowProbe } from "./api-flow.js";
 import { applyLocationQuorum, pruneProbeResults } from "./probe-locations.js";
@@ -229,7 +230,7 @@ async function loadNotificationTuning(client: PoolClient): Promise<{ repeatMinut
 }
 
 /** Check types the worker itself probes (everything else is reported by agents, or is the agent-heartbeat check). */
-const WORKER_RUN_TYPES = new Set(["website", "ssl", "domain", "dns", "tcp", "heartbeat", "api_flow", "snmp_interfaces"]);
+const WORKER_RUN_TYPES = new Set(["website", "ssl", "domain", "dns", "tcp", "heartbeat", "api_flow", "snmp_interfaces", "ping", "snmp"]);
 
 const lastEvaluatedResult = new Map<string, number>();
 const evaluationFailures = new Map<string, number>(); // consecutive evaluation errors per check
@@ -266,11 +267,13 @@ async function runCheck(check: Check, globalFlappingCooldownMinutes: number): Pr
               case "tcp": return await tcpProbe(check);
               case "snmp_interfaces": return await snmpInterfacesProbe(client, check);
               case "api_flow": return await apiFlowProbe(check);
+              case "ping": return await pingProbe(check);
+              case "snmp": return await snmpProbe(check);
               default: return await heartbeatProbe(client, check);
             }
           };
           // Passive/slow-changing types are never re-confirmed: a missed ping or an expiry date does not flap.
-          const confirmations = ["website", "ssl", "dns", "tcp", "api_flow"].includes(check.checkType) ? (check.confirmations ?? 0) : 0;
+          const confirmations = ["website", "ssl", "dns", "tcp", "api_flow", "ping", "snmp"].includes(check.checkType) ? (check.confirmations ?? 0) : 0;
           const primaryResult = await probeWithConfirmation(run, confirmations);
           // Multi-location: fold remote probe locations into one quorum verdict (no-op without assigned locations).
           let result = primaryResult;

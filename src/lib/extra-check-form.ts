@@ -1,24 +1,24 @@
 /** Form state -> POST /api/checks body for the non-HTTP check types (ssl, domain, dns, tcp, heartbeat). Pure, unit-tested. */
-export const EXTRA_CHECK_TYPES = ["ssl", "domain", "dns", "tcp", "heartbeat", "ping", "snmp"] as const;
+export const EXTRA_CHECK_TYPES = ["ssl", "domain", "dns", "tcp", "ping", "snmp", "heartbeat"] as const;
 export type ExtraCheckType = (typeof EXTRA_CHECK_TYPES)[number];
 
 export const EXTRA_CHECK_LABELS: Record<ExtraCheckType, string> = {
-  ssl: "SSL certificate expiry", domain: "Domain expiry (RDAP)", dns: "DNS resolution", tcp: "TCP port", heartbeat: "Cron / heartbeat", ping: "Ping (ICMP reachability)", snmp: "SNMP value (OID)",
+  ssl: "SSL certificate expiry", domain: "Domain expiry (RDAP)", dns: "DNS resolution", tcp: "TCP port", ping: "Ping (ICMP)", snmp: "SNMP (network device)", heartbeat: "Cron / heartbeat",
 };
 
 export type ExtraCheckForm = {
   type: ExtraCheckType; name: string; hostname: string; port: string; domain: string; recordType: string; expected: string;
-  warnDays: string; graceSec: string; periodMin: string; community: string; oid: string;
+  warnDays: string; graceSec: string; periodMin: string; community: string; oid: string; snmpMin: string; snmpMax: string;
   failureThreshold: string; retryIntervalSec: string; confirmations: string; flapCooldownMinutes: string;
 };
 
 export const EMPTY_EXTRA_FORM: ExtraCheckForm = {
-  type: "tcp", name: "", hostname: "", port: "", domain: "", recordType: "A", expected: "", warnDays: "", graceSec: "60", periodMin: "60", community: "public", oid: "",
+  type: "tcp", name: "", hostname: "", port: "", domain: "", recordType: "A", expected: "", warnDays: "", graceSec: "60", periodMin: "60", community: "", oid: "", snmpMin: "", snmpMax: "",
   failureThreshold: "2", retryIntervalSec: "", confirmations: "0", flapCooldownMinutes: "",
 };
 
 /** Sensible probe interval per type: SSL/domain change slowly, the rest are cheap. */
-const DEFAULT_INTERVAL_SEC: Record<ExtraCheckType, number> = { ssl: 21_600, domain: 43_200, dns: 300, tcp: 60, heartbeat: 3_600, ping: 60, snmp: 120 };
+const DEFAULT_INTERVAL_SEC: Record<ExtraCheckType, number> = { ssl: 21_600, domain: 43_200, dns: 300, tcp: 60, ping: 60, snmp: 60, heartbeat: 3_600 };
 
 export function buildExtraCheckBody(f: ExtraCheckForm): { body?: Record<string, unknown>; error?: string } {
   const name = f.name.trim();
@@ -42,10 +42,8 @@ export function buildExtraCheckBody(f: ExtraCheckForm): { body?: Record<string, 
     if (!f.hostname.trim()) return { error: "Enter a hostname or IP address." };
     config = { hostname: f.hostname.trim() };
   } else if (f.type === "snmp") {
-    if (!f.hostname.trim()) return { error: "Enter a hostname or IP address." };
-    if (!/^\d+(\.\d+)+$/.test(f.oid.trim())) return { error: "Enter a numeric OID such as 1.3.6.1.2.1.1.3.0." };
-    if (!f.community.trim()) return { error: "Enter the SNMP community string." };
-    config = { hostname: f.hostname.trim(), port: f.port ? Number(f.port) : 161, community: f.community.trim(), oid: f.oid.trim(), version: "2c" };
+    if (!f.hostname.trim()) return { error: "Enter the device hostname or IP address." };
+    config = { hostname: f.hostname.trim(), port: f.port ? Number(f.port) : 161, ...(f.community ? { community: f.community } : {}), ...(f.oid.trim() ? { oid: f.oid.trim() } : {}), ...(f.snmpMin !== "" ? { min: Number(f.snmpMin) } : {}), ...(f.snmpMax !== "" ? { max: Number(f.snmpMax) } : {}) };
   } else {
     const minutes = Number(f.periodMin);
     if (!Number.isFinite(minutes) || minutes < 0.5) return { error: "Expected check-in period must be at least 0.5 minutes." };

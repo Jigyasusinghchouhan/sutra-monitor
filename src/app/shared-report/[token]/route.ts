@@ -1,7 +1,7 @@
 import { db } from "@/lib/db";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
 import { reportSecret, verifyReportToken } from "@/lib/report-token";
-import { buildSlaReport, reportToHtml } from "../../../../../apps/worker/src/sla-report";
+import { buildSlaReport, reportToHtml } from "../../../../apps/worker/src/sla-report";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

@@ -26,3 +26,6 @@ npm-debug.log*
 .claude/
 /logs/
 node_modules
+
+# build outputs
+/dist/

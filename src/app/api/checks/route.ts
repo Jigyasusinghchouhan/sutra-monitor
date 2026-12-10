@@ -21,8 +21,8 @@ function scrubConfig(config: Record<string, unknown> | null): Record<string, unk
 
 export const runtime = "nodejs";
 
-const checkTypes = new Set(["website", "ssl", "domain", "dns", "tcp", "heartbeat", "systemd_service", "systemd_timer", "docker_container", "windows_service", "launchd_job", "api_flow", "snmp_interfaces"]);
-const workerRunTypes = new Set(["website", "ssl", "domain", "dns", "tcp", "heartbeat", "api_flow"]);
+const checkTypes = new Set(["website", "ssl", "domain", "dns", "tcp", "heartbeat", "ping", "snmp", "systemd_service", "systemd_timer", "docker_container", "windows_service", "launchd_job", "api_flow", "snmp_interfaces"]);
+const workerRunTypes = new Set(["website", "ssl", "domain", "dns", "tcp", "heartbeat", "ping", "snmp", "api_flow"]);
 
 export async function GET() {
   const authz = await authorize("monitoring:read"); if ("error" in authz) return authz.error;

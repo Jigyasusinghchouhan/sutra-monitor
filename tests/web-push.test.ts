@@ -64,8 +64,8 @@ describe("web push crypto", () => {
   it("validates VAPID configuration", () => {
     expect(validateVapidKeys(newKeys())).toBeNull();
     expect(validateVapidKeys({ publicKey: "abc", privateKey: "def", subject: "x" })).toMatch(/public key/i);
-    expect(vapidFromEnv({})).toBeNull();
-    expect(vapidFromEnv({ MONITOR_VAPID_PUBLIC_KEY: "a", MONITOR_VAPID_PRIVATE_KEY: "b", NEXT_PUBLIC_APP_URL: "https://m.example.com" })?.subject).toBe("https://m.example.com");
+    expect(vapidFromEnv({} as NodeJS.ProcessEnv)).toBeNull();
+    expect(vapidFromEnv({ MONITOR_VAPID_PUBLIC_KEY: "a", MONITOR_VAPID_PRIVATE_KEY: "b", NEXT_PUBLIC_APP_URL: "https://m.example.com" } as unknown as NodeJS.ProcessEnv)?.subject).toBe("https://m.example.com");
   });
   it("treats only 404 and 410 as expired", () => {
     expect([404, 410].every(isExpiredStatus)).toBe(true);

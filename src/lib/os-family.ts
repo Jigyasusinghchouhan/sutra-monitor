@@ -1,5 +1,5 @@
 // Client-safe (no server imports): the OS families a monitored server can run, shared by the form, API validation and UI.
-export const OS_FAMILIES = ["linux", "windows", "macos", "docker"] as const;
+export const OS_FAMILIES = ["linux", "windows", "macos", "docker", "bsd", "unix", "embedded", "network"] as const;
 export type OsFamily = (typeof OS_FAMILIES)[number];
 
 export const isOsFamily = (v: unknown): v is OsFamily => typeof v === "string" && (OS_FAMILIES as readonly string[]).includes(v);
@@ -34,3 +34,6 @@ export const OS_PICKER_FAMILIES = ["linux", "windows", "macos", "docker", "bsd",
 export function guessOsFamily(ua: string): OsFamily {
   return (/Windows/i.test(ua) ? "windows" : /Mac OS X|Macintosh/i.test(ua) ? "macos" : /FreeBSD|OpenBSD|NetBSD/i.test(ua) ? "bsd" : /SunOS/i.test(ua) ? "unix" : "linux") as OsFamily;
 }
+
+/** Families that use the universal Go agent (one static binary, no Node or Docker needed). */
+export const GO_AGENT_FAMILIES: readonly OsFamily[] = ["bsd", "unix", "embedded"];
