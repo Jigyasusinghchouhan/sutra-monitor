@@ -35,9 +35,9 @@ export function mapSeverity(raw: unknown): Severity | undefined {
 }
 
 function stringLabels(v: unknown): Record<string, string> {
-  const out: Record<string, string> = {};
+  const out: Record<string, string> = Object.create(null);
   if (!isObj(v)) return out;
-  for (const [k, val] of Object.entries(v)) if (typeof val === "string" || typeof val === "number" || typeof val === "boolean") out[k] = String(val).slice(0, 200);
+  for (const [k, val] of Object.entries(v)) if (k !== "__proto__" && typeof val === "string" || typeof val === "number" || typeof val === "boolean") out[k] = String(val).slice(0, 200);
   return out;
 }
 

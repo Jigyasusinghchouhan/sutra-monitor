@@ -3,7 +3,7 @@ import type { OnCallSegment } from "../../apps/worker/src/on-call-rotation";
 
 const pad = (n: number) => String(n).padStart(2, "0");
 export const icalDate = (d: Date) => `${d.getUTCFullYear()}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}T${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}${pad(d.getUTCSeconds())}Z`;
-export const icalEscape = (s: string) => s.replace(/\\/g, "\\\\").replace(/;/g, "\;").replace(/,/g, "\\,").replace(/\r?\n/g, "\\n");
+export const icalEscape = (s: string) => s.replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\r?\n/g, "\\n");
 
 /** Folds a content line at 75 octets (continuation lines start with one space), never splitting a UTF-8 character. */
 export function foldLine(line: string): string {

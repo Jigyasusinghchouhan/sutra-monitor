@@ -135,7 +135,7 @@ describe("validation", () => {
 
 describe("iCal", () => {
   it("escapes text and folds long lines at 75 octets without splitting characters", () => {
-    expect(icalEscape("a,b;c\\d\ne")).toBe("a\\,b\;c\\\\d\\ne");
+    expect(icalEscape("a,b;c\\d\ne")).toBe("a\\,b\\;c\\\\d\\ne");
     const folded = foldLine("SUMMARY:" + "é".repeat(100));
     for (const line of folded.split("\r\n")) expect(Buffer.byteLength(line, "utf8")).toBeLessThanOrEqual(75);
     expect(folded.split("\r\n").map((l, i) => (i ? l.slice(1) : l)).join("")).toBe("SUMMARY:" + "é".repeat(100));

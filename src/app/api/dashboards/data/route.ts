@@ -21,9 +21,9 @@ export async function GET(request: NextRequest) {
   const widget = validateWidget(json(p.get("widget")), Array.isArray(vars) ? vars as DashboardVar[] : []);
   if (!widget.ok) return fail(widget.error, 400);
   const rawValues = json(p.get("values"));
-  const values: Record<string, string> = {};
+  const values: Record<string, string> = Object.create(null);
   if (rawValues && typeof rawValues === "object" && !Array.isArray(rawValues)) {
-    for (const [k, v] of Object.entries(rawValues)) if (typeof v === "string" && v.length <= 64 && /^[0-9a-zA-Z_. :/-]*$/.test(v)) values[k] = v;
+    for (const [k, v] of Object.entries(rawValues)) if (/^[A-Za-z0-9_.-]{1,64}$/.test(k) && typeof v === "string" && v.length <= 64 && /^[0-9a-zA-Z_. :/-]*$/.test(v)) values[k] = v;
   }
   return ok(await evaluateWidget(widget.value, values, parseRange(p.get("range"))));
 }

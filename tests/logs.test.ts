@@ -11,7 +11,7 @@ describe("redactMessage", () => {
   it("masks bearer tokens, passwords, keys and URL credentials", () => {
     expect(redactMessage("Authorization: Bearer abcdef123456789")).not.toContain("abcdef123456789");
     expect(redactMessage("login password=hunter2 ok")).toBe("login password=[REDACTED] ok");
-    expect(redactMessage('{"api_key":"sk_live_abc","user":"bob"}')).toBe('{"api_key":[REDACTED],"user":"bob"}'.replace("[REDACTED]", "[REDACTED]"));
+    expect(redactMessage('{"api_key":"sk_live_abc","user":"bob"}')).toBe('{"api_key":[REDACTED],"user":"bob"}');
     expect(redactMessage("connect postgres://app:s3cret@db:5432/x")).toBe("connect postgres://app:[REDACTED]@db:5432/x");
     expect(redactMessage("key AKIAABCDEFGHIJKLMNOP end")).toContain("[REDACTED AWS KEY]");
     expect(redactMessage("-----BEGIN RSA PRIVATE KEY-----\nMIIabc\n-----END RSA PRIVATE KEY-----")).toBe("[REDACTED PRIVATE KEY]");

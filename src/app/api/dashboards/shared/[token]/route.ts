@@ -29,10 +29,10 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   if (widgetId) {
     const widget = row.definition.widgets.find((w) => w.id === widgetId);
     if (!widget) return fail("Widget not found.", 404);
-    const values: Record<string, string> = {};
+    const values: Record<string, string> = Object.create(null);
     try {
       const raw = JSON.parse(p.get("values") ?? "{}");
-      if (raw && typeof raw === "object") for (const [k, v] of Object.entries(raw)) if (typeof v === "string" && v.length <= 64 && /^[0-9a-zA-Z_. :/-]*$/.test(v)) values[k] = v;
+      if (raw && typeof raw === "object") for (const [k, v] of Object.entries(raw)) if (/^[A-Za-z0-9_.-]{1,64}$/.test(k) && typeof v === "string" && v.length <= 64 && /^[0-9a-zA-Z_. :/-]*$/.test(v)) values[k] = v;
     } catch { return fail("values must be JSON.", 400); }
     return ok(await evaluateWidget(widget, values, parseRange(p.get("range"))));
   }
