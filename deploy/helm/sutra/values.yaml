@@ -66,6 +66,19 @@ worker:
   tolerations: []
   affinity: {}
 
+# Scheduled logical backup (pg_dump -Fc) to a PVC. Works with the bundled DB and with database.external.url.
+# A PVC on the same cluster is NOT off-site: copy dumps elsewhere (docs/BACKUP_RESTORE.md). Restore with scripts/restore-db.sh.
+backup:
+  enabled: false
+  schedule: "17 2 * * *"
+  keep: 7                                 # newest dumps retained on the volume
+  image: postgres:16-alpine               # use the same MAJOR version as your server (a newer pg_dump refuses an older-than-supported server, an older one refuses a newer server)
+  storage: 5Gi
+  storageClassName: ""
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { memory: 512Mi }
+
 migration:
   enabled: true                           # Helm hook Job (post-install, pre-upgrade)
   backoffLimit: 6

@@ -4,6 +4,8 @@ import type { Check } from "./incidents.js";
 import { guardedLookup, validateTargetHost } from "./net-guard.js";
 import { decryptSecret } from "./secrets.js";
 import type { ProbeResult } from "./extra-probes.js";
+import { SnmpError, SnmpSession } from "./snmp-session.js";
+import { credentialsFromConfig } from "./snmp-interfaces.js";
 
 // Agentless probes for network gear (routers, switches, firewalls, printers, UPS): ICMP ping and SNMP v1/v2c GET.
 // Both honour the same network policy as every other outbound probe (MONITOR_ALLOW_PRIVATE_TARGETS for LAN devices).
@@ -115,6 +117,30 @@ export function parseSnmpResponse(buf: Buffer): { requestId: number; errorStatus
 const OID_RE = /^[0-2](\.\d{1,9}){3,40}$/;
 const SYS_UPTIME = "1.3.6.1.2.1.1.3.0";
 
+/** SNMPv3 (USM) GET of one OID; shares the min/max range check with the v1/v2c path. */
+async function snmpV3Probe(check: Check, hostname: string, port: number, oid: string): Promise<ProbeResult> {
+  let creds;
+  try { creds = credentialsFromConfig(check.config as Record<string, unknown>); } catch (error) {
+    return { status: "unknown", detail: { error: error instanceof Error ? error.message : "Invalid SNMPv3 credentials" } };
+  }
+  const timeoutMs = Math.min(Math.max(Number(check.config.timeoutMs ?? 5000) || 5000, 1000), 15000);
+  const started = Date.now();
+  const session = new SnmpSession({ host: hostname, port, timeoutMs, retries: 1 }, creds);
+  try {
+    const [vb] = await session.get([oid]);
+    const latencyMs = Date.now() - started;
+    if (!vb || vb.value === null || (typeof vb.value === "object" && !Buffer.isBuffer(vb.value) && "exception" in vb.value)) return { status: "fail", latencyMs, detail: { oid, error: "OID not found on the device" } };
+    const v = typeof vb.value === "bigint" ? Number(vb.value) : Buffer.isBuffer(vb.value) ? vb.value.toString("utf8") : (vb.value as number | string);
+    const min = check.config.min, max = check.config.max;
+    if (typeof v === "number" && ((typeof min === "number" && v < min) || (typeof max === "number" && v > max))) {
+      return { status: "fail", latencyMs, detail: { oid, value: v, error: `Value ${v} is outside the allowed range${typeof min === "number" ? ` (min ${min})` : ""}${typeof max === "number" ? ` (max ${max})` : ""}` } };
+    }
+    return { status: "ok", latencyMs, detail: { oid, value: v, snmpVersion: "3" } };
+  } catch (error) {
+    return { status: "fail", latencyMs: Date.now() - started, detail: { oid, error: error instanceof SnmpError ? error.message : error instanceof Error ? error.message : "SNMPv3 request failed" } };
+  } finally { session.close(); }
+}
+
 export async function snmpProbe(check: Check): Promise<ProbeResult> {
   const hostname = typeof check.config.hostname === "string" ? check.config.hostname : "";
   const port = Number(check.config.port ?? 161);
@@ -123,6 +149,7 @@ export async function snmpProbe(check: Check): Promise<ProbeResult> {
   if (!Number.isInteger(port) || port < 1 || port > 65535) return { status: "fail", detail: { error: "Invalid port" } };
   if (!OID_RE.test(oid)) return { status: "fail", detail: { error: "Invalid OID" } };
   if (!validateTargetHost(hostname).ok) return { status: "fail", detail: { error: BLOCKED } };
+  if (check.config.version === "3") return snmpV3Probe(check, hostname, port, oid);
   let community: string;
   try { community = decryptSecret((check.config.communityCiphertext as string | undefined) ?? null) ?? "public"; } catch { return { status: "unknown", detail: { error: "Cannot decrypt the SNMP community (check MONITOR_ENCRYPTION_KEY)" } }; }
   let address: string;

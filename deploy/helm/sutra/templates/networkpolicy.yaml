@@ -44,7 +44,7 @@ spec:
         - podSelector:
             matchExpressions:
               - { key: app.kubernetes.io/instance, operator: In, values: [{{ .Release.Name | quote }}] }
-              - { key: app.kubernetes.io/component, operator: In, values: [web, worker, migrate] }
+              - { key: app.kubernetes.io/component, operator: In, values: [web, worker, migrate, backup] }
       ports:
         - { port: 5432, protocol: TCP }
 {{- end }}

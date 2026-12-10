@@ -54,6 +54,7 @@ data "sutra_servers" "aws" { hosting = "aws" }
 - `sutra_server`: `stage` and `tags` are create-only (the API cannot edit them; changing `stage` replaces). Deleting a server revokes its agent credential and archives its checks. Enrollment tokens are short-lived and are not kept in state; mint one with `sutra enroll-token <id>`.
 - `sutra_check`: `type` and `server_id` force replacement. `config` is a string map; only keys you set are drift-checked, because the server adds defaults (timeouts, normalised URLs). Secrets such as basic-auth passwords are never returned by the API, so they are not drift-checked. Heartbeat checks expose the one-time `heartbeat_token` (sensitive). Delete archives the check.
 - `sutra_notification_channel`: `target` and `signing_secret` are write-only in the API, so out-of-band changes are not detected.
+- Status pages are not managed: the API requires `settings:manage`, which personal tokens can never hold (tokens are limited to read or write scope on servers, checks, incidents and maintenance).
 - There is no GET-by-id for checks and channels in the API; reads list and filter. Import works by id for all three resources.
 
 ## Build

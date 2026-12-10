@@ -3,16 +3,17 @@ import {
   decodeInteger, decodeVarBinds, encodeInteger, encodeOctets, encodeSequence, encodeVarBinds, readChildren, readTlv, TAG, tlv, type VarBind,
 } from "./snmp-ber.js";
 
-// SNMPv3 User-based Security Model: RFC 3414 (MD5/SHA-1 authentication, DES privacy) and RFC 3826 (AES-128-CFB privacy),
+// SNMPv3 User-based Security Model: RFC 3414 (MD5/SHA-1 authentication, SHA-256 per RFC 7860, DES privacy) and RFC 3826 (AES-128-CFB privacy),
 // plus the message framing of RFC 3412. Pure functions over node:crypto; the UDP transport lives in snmp-session.ts.
 
-export type AuthProtocol = "MD5" | "SHA";
+export type AuthProtocol = "MD5" | "SHA" | "SHA256";
 export type PrivProtocol = "DES" | "AES";
-export const AUTH_PROTOCOLS: readonly AuthProtocol[] = ["MD5", "SHA"];
+export const AUTH_PROTOCOLS: readonly AuthProtocol[] = ["MD5", "SHA", "SHA256"];
 export const PRIV_PROTOCOLS: readonly PrivProtocol[] = ["DES", "AES"];
 
-const HASH: Record<AuthProtocol, string> = { MD5: "md5", SHA: "sha1" };
-export const AUTH_PARAMS_LEN = 12; // HMAC-MD5-96 / HMAC-SHA-96
+const HASH: Record<AuthProtocol, string> = { MD5: "md5", SHA: "sha1", SHA256: "sha256" };
+/** HMAC-MD5-96 / HMAC-SHA-96 (RFC 3414) are 12 bytes; HMAC-SHA-256-192 (RFC 7860) is 24. */
+export const authParamsLen = (protocol: AuthProtocol): number => (protocol === "SHA256" ? 24 : 12);
 const KEY_EXPAND_BYTES = 1_048_576;
 
 /** RFC 3414 A.2.1/A.2.2: hash the password repeated to 1 MiB. */
@@ -36,7 +37,7 @@ export function localizeKey(protocol: AuthProtocol, userKey: Buffer, engineId: B
 export const deriveLocalizedKey = (protocol: AuthProtocol, password: string, engineId: Buffer) => localizeKey(protocol, passwordToKey(protocol, password), engineId);
 
 export function authenticate(protocol: AuthProtocol, localizedAuthKey: Buffer, wholeMessage: Buffer): Buffer {
-  return createHmac(HASH[protocol], localizedAuthKey).update(wholeMessage).digest().subarray(0, AUTH_PARAMS_LEN);
+  return createHmac(HASH[protocol], localizedAuthKey).update(wholeMessage).digest().subarray(0, authParamsLen(protocol));
 }
 
 // ---- privacy
@@ -115,7 +116,7 @@ export function buildV3Request(r: V3Request): Buffer {
   const header = encodeSequence(encodeInteger(r.msgId), encodeInteger(65_507), encodeOctets(Buffer.from([flags])), encodeInteger(USM_SECURITY_MODEL));
   const assemble = (authParams: Buffer) => encodeSequence(encodeInteger(3), header, secParams(r.engine, r.userName, authParams, privParams), msgData);
   if (!r.auth) return assemble(Buffer.alloc(0));
-  const mac = authenticate(r.auth.protocol, r.auth.key, assemble(Buffer.alloc(AUTH_PARAMS_LEN)));
+  const mac = authenticate(r.auth.protocol, r.auth.key, assemble(Buffer.alloc(authParamsLen(r.auth.protocol))));
   return assemble(mac);
 }
 
@@ -151,9 +152,9 @@ export function parseV3Message(raw: Buffer): ParsedV3 {
 
 /** Verifies the HMAC of a received message (constant-time). */
 export function verifyAuth(msg: ParsedV3, auth: V3Auth): boolean {
-  if (msg.authParams.length !== AUTH_PARAMS_LEN) return false;
+  if (msg.authParams.length !== authParamsLen(auth.protocol)) return false;
   const copy = Buffer.from(msg.raw);
-  copy.fill(0, msg.authOffset, msg.authOffset + AUTH_PARAMS_LEN);
+  copy.fill(0, msg.authOffset, msg.authOffset + authParamsLen(auth.protocol));
   const expected = authenticate(auth.protocol, auth.key, copy);
   return timingSafeEqual(expected, msg.authParams);
 }

@@ -92,7 +92,8 @@ describe("SNS signature verification", () => {
     expect(isSnsUrl(42)).toBe(false);
   });
   it("validates message shape and freshness", () => {
-    expect(parseSnsMessage(base)).not.toBeNull();
+    expect(parseSnsMessage({ ...base, Signature: "c2ln" })).not.toBeNull();
+    expect(parseSnsMessage(base)).toBeNull(); // empty signature
     expect(parseSnsMessage({ ...base, Type: "Other" })).toBeNull();
     expect(parseSnsMessage({ Type: "Notification" })).toBeNull();
     const now = Date.parse(base.Timestamp);

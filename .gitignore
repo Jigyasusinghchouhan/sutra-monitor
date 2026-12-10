@@ -29,3 +29,10 @@ node_modules
 
 # build outputs
 /dist/
+.env.prod
+.env.prod.*
+/apps/k8s-collector/k8s-collector
+/apps/cli/sutra
+/apps/cli/sutra.exe
+/apps/terraform-provider/terraform-provider-sutra*
+.tmp-*/

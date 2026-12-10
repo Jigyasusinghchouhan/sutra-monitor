@@ -165,6 +165,13 @@ export async function validateCheckConfig(checkType: string, input: unknown, exi
       if (!Number.isFinite(n)) return fail(`${key} must be a number.`);
       config[key] = n;
     }
+    if (String(c.version) === "3") {
+      // SNMPv3 USM: user name, auth/priv protocol and passwords (sealed by the route: authPassword and privPassword).
+      const v3 = validateSnmpInterfacesFields({ ...c, port, version: "3", watch: undefined }, hostname);
+      if (!v3.ok) return fail(v3.error);
+      const { timeoutMs: _t, ...usm } = v3.config;
+      return { ok: true, config: { ...config, ...usm } };
+    }
     const community = c.community === undefined || c.community === "" ? "public" : str(c.community, 128);
     if (!community || /[\x00-\x1f]/.test(community)) return fail("SNMP community is limited to 128 characters.");
     config.communityCiphertext = encryptSecret(community);

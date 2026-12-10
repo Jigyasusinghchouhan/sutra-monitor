@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { authorize } from "@/lib/authz";
 import { logAudit } from "@/lib/audit";
 import { encryptSecret } from "@/lib/secrets";
+import { sealSnmpSecrets, scrubSnmpSecrets } from "@/lib/snmp-secrets";
 import { validateCheckConfig } from "@/lib/check-validation";
 import { scrubApiFlowConfig } from "@/lib/api-flow-config";
 import { parseReliability, RELIABILITY_COLUMNS } from "@/lib/check-reliability";
@@ -12,6 +13,7 @@ export const runtime = "nodejs";
 /** config.authPasswordCiphertext never leaves this route — the client only ever sees whether
  * basic auth is configured, same pattern as every other encrypted secret in this app. */
 function scrubConfig(config: Record<string, unknown> | null): Record<string, unknown> | null {
+  config = scrubSnmpSecrets(config);
   if (config && typeof config === "object" && Array.isArray((config as Record<string, unknown>).steps)) return scrubApiFlowConfig(config);
   if (!config || typeof config !== "object" || !("authPasswordCiphertext" in config)) return config;
   const { authPasswordCiphertext: _authPasswordCiphertext, ...rest } = config;
@@ -88,6 +90,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
       }
       delete config.authPassword;
     }
+    sealSnmpSecrets(typeRow.rows[0].check_type as string, config);
     values.push(JSON.stringify(config));
     updates.push(`config = $${values.length}`);
   }

@@ -3,6 +3,11 @@ import { encryptSecret } from "@/lib/secrets";
 /** Server-only. Turns the plaintext SNMP secrets a validated config carries into AES-GCM ciphertexts (`authPassword` is sealed by the
  * checks route itself, shared with HTTP basic auth). Applies to snmp_interfaces checks only. */
 export function sealSnmpSecrets(checkType: string, config: Record<string, unknown>): void {
+  if (checkType === "snmp") { // community is already sealed by validation; only the v3 privacy password remains
+    if (typeof config.privPassword === "string" && config.privPassword) config.privPasswordCiphertext = encryptSecret(config.privPassword);
+    delete config.privPassword;
+    return;
+  }
   if (checkType !== "snmp_interfaces") return;
   for (const key of ["community", "privPassword"] as const) {
     const value = config[key];

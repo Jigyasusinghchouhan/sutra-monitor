@@ -33,9 +33,9 @@ function StepEditor({ step, index, count, onChange, onRemove, onMove }: { step: 
       <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
         <strong style={{ fontSize: 13 }}>Step {index + 1}</strong>
         <span style={{ marginLeft: "auto", display: "flex", gap: 4 }}>
-          <Button variant="ghost" size="sm" disabled={index === 0} onClick={() => onMove(-1)}>Up</Button>
-          <Button variant="ghost" size="sm" disabled={index === count - 1} onClick={() => onMove(1)}>Down</Button>
-          <Button variant="ghost" size="sm" disabled={count === 1} onClick={onRemove}>Remove</Button>
+          <Button type="button" variant="ghost" size="sm" disabled={index === 0} onClick={() => onMove(-1)}>Up</Button>
+          <Button type="button" variant="ghost" size="sm" disabled={index === count - 1} onClick={() => onMove(1)}>Down</Button>
+          <Button type="button" variant="ghost" size="sm" disabled={count === 1} onClick={onRemove}>Remove</Button>
         </span>
       </div>
       <div className="form-grid-2">
@@ -53,10 +53,10 @@ function StepEditor({ step, index, count, onChange, onRemove, onMove }: { step: 
           <Input aria-label="Header name" placeholder="Authorization" value={h.name} onChange={(e) => set({ headers: update<FormHeader>(step.headers, hi, { name: e.target.value }) })} />
           <Input aria-label="Header value" type={h.secret ? "password" : "text"} autoComplete="off" placeholder={h.secret && h.hasValue ? "stored (leave blank to keep)" : "value"} value={h.value} onChange={(e) => set({ headers: update<FormHeader>(step.headers, hi, { value: e.target.value }) })} />
           <label style={{ fontSize: 12, display: "flex", gap: 4, alignItems: "center" }}><input type="checkbox" checked={h.secret} onChange={(e) => set({ headers: update<FormHeader>(step.headers, hi, { secret: e.target.checked }) })} />secret</label>
-          <Button variant="ghost" size="sm" onClick={() => set({ headers: step.headers.filter((_, i) => i !== hi) })}>Remove</Button>
+          <Button type="button" variant="ghost" size="sm" onClick={() => set({ headers: step.headers.filter((_, i) => i !== hi) })}>Remove</Button>
         </div>
       ))}
-      <div><Button variant="secondary" size="sm" onClick={() => set({ headers: [...step.headers, { name: "", value: "", secret: false, hasValue: false }] })}>Add header</Button></div>
+      <div><Button type="button" variant="secondary" size="sm" onClick={() => set({ headers: [...step.headers, { name: "", value: "", secret: false, hasValue: false }] })}>Add header</Button></div>
 
       {step.method !== "GET" && step.method !== "HEAD" && (
         <div className="field"><Label>Body</Label><Textarea className="mono" rows={3} value={step.body} maxLength={10000} onChange={(e) => set({ body: e.target.value })} /></div>
@@ -81,11 +81,11 @@ function StepEditor({ step, index, count, onChange, onRemove, onMove }: { step: 
               </NativeSelect>
               {(a.op === "equals" || a.op === "contains") && <Input aria-label="Expected" style={{ width: 180 }} placeholder="expected value" value={a.value} onChange={(e) => setA({ value: e.target.value })} />}
             </>}
-            <Button variant="ghost" size="sm" onClick={() => set({ assertions: step.assertions.filter((_, i) => i !== ai) })}>Remove</Button>
+            <Button type="button" variant="ghost" size="sm" onClick={() => set({ assertions: step.assertions.filter((_, i) => i !== ai) })}>Remove</Button>
           </div>
         );
       })}
-      <div><Button variant="secondary" size="sm" onClick={() => set({ assertions: [...step.assertions, emptyAssertion("json_path")] })}>Add assertion</Button></div>
+      <div><Button type="button" variant="secondary" size="sm" onClick={() => set({ assertions: [...step.assertions, emptyAssertion("json_path")] })}>Add assertion</Button></div>
 
       <p style={{ margin: 0, fontSize: 12, fontWeight: 600 }}>Extract variables for later steps</p>
       {step.extractions.map((x, xi) => {
@@ -97,11 +97,11 @@ function StepEditor({ step, index, count, onChange, onRemove, onMove }: { step: 
             {x.source === "json_path"
               ? <Input aria-label="JSON path" className="mono" style={{ width: 220 }} placeholder="data.token" value={x.path} onChange={(e) => setX({ path: e.target.value })} />
               : <Input aria-label="Regex" className="mono" style={{ width: 260 }} placeholder="id=(\d+)  (first group)" value={x.pattern} onChange={(e) => setX({ pattern: e.target.value })} />}
-            <Button variant="ghost" size="sm" onClick={() => set({ extractions: step.extractions.filter((_, i) => i !== xi) })}>Remove</Button>
+            <Button type="button" variant="ghost" size="sm" onClick={() => set({ extractions: step.extractions.filter((_, i) => i !== xi) })}>Remove</Button>
           </div>
         );
       })}
-      <div><Button variant="secondary" size="sm" onClick={() => set({ extractions: [...step.extractions, emptyExtraction()] })}>Add extraction</Button></div>
+      <div><Button type="button" variant="secondary" size="sm" onClick={() => set({ extractions: [...step.extractions, emptyExtraction()] })}>Add extraction</Button></div>
     </Card>
   );
 }
@@ -115,6 +115,8 @@ export default function ApiFlowSection() {
   const [saving, setSaving] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<FlowCheck | null>(null);
+  const [testing, setTesting] = useState(false);
+  const [testResult, setTestResult] = useState<Record<string, unknown> | null>(null);
 
   const fetchData = useCallback(async () => {
     const response = await fetch("/api/checks", { cache: "no-store" });
@@ -147,6 +149,22 @@ export default function ApiFlowSection() {
     } finally { setSaving(false); }
   }
 
+  /** Dry run: executes the flow once on the server and shows per-step status/timing; nothing is saved. */
+  async function runTest() {
+    if (!form) return;
+    setError(""); setTestResult(null);
+    const built = buildApiFlowBody(form);
+    if (!built.body) { setError(built.error ?? "Invalid form."); return; }
+    setTesting(true);
+    try {
+      const response = await fetch("/api/checks/api-flow/test", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ config: buildStepsConfig(form), checkId: editingId }) });
+      const payload = await response.json().catch(() => null) as Record<string, unknown> | null;
+      if (!response.ok || !payload) { setError(typeof payload?.error === "string" ? payload.error : "Test run failed."); return; }
+      setTestResult(payload);
+    } catch { setError("Could not reach the server for the test run."); }
+    finally { setTesting(false); }
+  }
+
   async function confirmDelete() {
     if (!deleteTarget) return;
     const response = await fetch(`/api/checks/${deleteTarget.id}`, { method: "DELETE" });
@@ -162,7 +180,7 @@ export default function ApiFlowSection() {
           <h2 style={{ margin: 0, fontSize: 16 }}>API flows (multi-step checks)</h2>
           <p style={{ margin: 0, fontSize: 12, color: "var(--text-secondary)" }}>Chain HTTP requests, assert on each response and pass values (such as a login token) to later steps.</p>
         </div>
-        <Button variant="primary" size="sm" onClick={() => { if (form) { setForm(null); setEditingId(null); } else { setForm(EMPTY_API_FLOW_FORM()); setEditingId(null); setError(""); } }}>{form ? "Cancel" : "Add API flow"}</Button>
+        <Button type="button" variant="primary" size="sm" onClick={() => { if (form) { setForm(null); setEditingId(null); } else { setForm(EMPTY_API_FLOW_FORM()); setEditingId(null); setError(""); } }}>{form ? "Cancel" : "Add API flow"}</Button>
       </div>
       {loadError && <p role="alert" style={{ color: "var(--critical-text)", fontSize: 12, margin: 0 }}>{loadError}</p>}
 
@@ -182,7 +200,16 @@ export default function ApiFlowSection() {
             ))}
             <div><Button type="button" variant="secondary" size="sm" disabled={form.steps.length >= 10} onClick={() => setForm({ ...form, steps: [...form.steps, emptyStep()] })}>Add step</Button></div>
             {error && <p role="alert" style={{ color: "var(--critical-text)", fontSize: 12, margin: 0 }}>{error}</p>}
-            <div><Button type="submit" variant="primary" disabled={saving}>{saving ? "Saving..." : editingId ? "Save changes" : "Create flow"}</Button></div>
+            <div style={{ display: "flex", gap: 8 }}>
+              <Button type="submit" variant="primary" disabled={saving}>{saving ? "Saving..." : editingId ? "Save changes" : "Create flow"}</Button>
+              <Button type="button" variant="secondary" disabled={testing} onClick={runTest}>{testing ? "Running..." : "Run now / test"}</Button>
+            </div>
+            {testResult && (
+              <div style={{ display: "grid", gap: 6 }}>
+                <p style={{ margin: 0, fontSize: 12, fontWeight: 600 }}>Test run (not saved): {testResult.ok === true ? "passed" : "failed"} in {String(testResult.totalMs)} ms</p>
+                <ApiFlowSteps detail={testResult} />
+              </div>
+            )}
           </form>
         </Card>
       )}
@@ -198,9 +225,9 @@ export default function ApiFlowSection() {
               <strong>{c.name}</strong>
               <span style={{ fontSize: 12, color: "var(--text-secondary)" }}>{steps} step(s) · every {c.intervalSec}s{typeof c.latencyMs === "number" ? ` · last run ${c.latencyMs} ms` : ""}</span>
               <span style={{ marginLeft: "auto", display: "flex", gap: 4 }}>
-                <Button variant="ghost" size="sm" onClick={() => setOpen(open === c.id ? null : c.id)}>{open === c.id ? "Hide steps" : "Last run"}</Button>
-                <Button variant="ghost" size="sm" onClick={() => startEdit(c)}>Edit</Button>
-                <Button variant="ghost" size="sm" onClick={() => setDeleteTarget(c)}>Remove</Button>
+                <Button type="button" variant="ghost" size="sm" onClick={() => setOpen(open === c.id ? null : c.id)}>{open === c.id ? "Hide steps" : "Last run"}</Button>
+                <Button type="button" variant="ghost" size="sm" onClick={() => startEdit(c)}>Edit</Button>
+                <Button type="button" variant="ghost" size="sm" onClick={() => setDeleteTarget(c)}>Remove</Button>
               </span>
             </div>
             {message && <p style={{ margin: 0, fontSize: 12, color: "var(--critical-text)" }}>{message}</p>}

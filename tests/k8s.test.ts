@@ -72,7 +72,7 @@ describe("parseSnapshot", () => {
     expect(s.pods[0]).toMatchObject({ phase: "Unknown", ownerKind: "Deployment", reason: "Crash Loop" });
     expect(s.pods[1].ownerKind).toBeNull();
     expect(s.events).toHaveLength(1);
-    expect(s.dropped).toBe(5);
+    expect(s.dropped).toBe(4); // dup node, bad node name, CronJob, bad-date event; the Job-owned pod is kept (ownerless)
   });
 });
 

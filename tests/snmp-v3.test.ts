@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { compareOids, decodeInteger, decodeOid, encodeInteger, encodeOid, readTlv } from "../apps/worker/src/snmp-ber";
 import {
@@ -111,5 +112,27 @@ describe("SNMPv3 message", () => {
 
   it("privacy without authentication is refused", () => {
     expect(() => buildV3Request({ ...base, priv: { protocol: "AES", key: privKey } })).toThrow(/authentication/);
+  });
+});
+
+describe("HMAC-SHA-256-192 (RFC 7860)", () => {
+  it("derives keys with SHA-256 and signs with a 24-byte MAC that verifies and rejects tampering", () => {
+    
+    // Independent RFC 3414 A.2 derivation: hash of the password repeated to 1 MiB, then H(Ku || engineID || Ku).
+    const pw = Buffer.from("maplesyrup");
+    const rep = Buffer.alloc(1_048_576);
+    for (let i = 0; i < rep.length; i += 1) rep[i] = pw[i % pw.length];
+    const ku = createHash("sha256").update(rep).digest();
+    expect(passwordToKey("SHA256", "maplesyrup").equals(ku)).toBe(true);
+    const kul = createHash("sha256").update(ku).update(ENGINE).update(ku).digest();
+    const key = deriveLocalizedKey("SHA256", "maplesyrup", ENGINE);
+    expect(key.equals(kul)).toBe(true);
+    const auth = { protocol: "SHA256" as const, key };
+    const raw = buildV3Request({ msgId: 7, userName: "u", engine: { engineId: ENGINE, boots: 1, time: 5 }, auth, pduTag: 0xa0, requestId: 9, a: 0, b: 0, oids: ["1.3.6.1.2.1.1.3.0"] });
+    const msg = parseV3Message(raw);
+    expect(msg.authParams.length).toBe(24);
+    expect(verifyAuth(msg, auth)).toBe(true);
+    const bad = Buffer.from(raw); bad[bad.length - 1] ^= 1;
+    expect(verifyAuth(parseV3Message(bad), auth)).toBe(false);
   });
 });

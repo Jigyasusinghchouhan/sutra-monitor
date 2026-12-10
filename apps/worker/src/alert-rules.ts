@@ -40,7 +40,7 @@ async function record(client: PoolClient, check: Check, status: "ok" | "fail" | 
   const last = (await client.query("SELECT status, received_at FROM check_results WHERE check_id = $1 ORDER BY received_at DESC LIMIT 1", [check.id])).rows[0] as { status: string; received_at: Date } | undefined;
   // Only the latest result matters (thresholds are 1/1), so record transitions plus a 5-minute keep-alive rather than a row every cycle.
   if (last && last.status === status && Date.now() - new Date(last.received_at).getTime() < 5 * 60_000) return false;
-  const key = `rule:${check.id}:${Math.floor(Date.now() / 30_000)}`;
+  const key = `rule:${check.id}:${Date.now()}`; // a result per transition: a coarser bucket could silently drop a back-to-back transition
   await client.query(
     `WITH fresh AS (INSERT INTO check_result_keys (check_id, idempotency_key) VALUES ($1, $4) ON CONFLICT DO NOTHING RETURNING 1)
      INSERT INTO check_results (check_id, status, latency_ms, detail, source, idempotency_key) SELECT $1, $2, NULL, $3, 'worker', $4 FROM fresh`,

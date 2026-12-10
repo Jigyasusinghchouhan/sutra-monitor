@@ -63,7 +63,7 @@ describe("web push crypto", () => {
   });
   it("validates VAPID configuration", () => {
     expect(validateVapidKeys(newKeys())).toBeNull();
-    expect(validateVapidKeys({ publicKey: "abc", privateKey: "def", subject: "x" })).toMatch(/public key/i);
+    expect(validateVapidKeys({ publicKey: "abc", privateKey: "def", subject: "x" })).toMatch(/VAPID_PUBLIC_KEY/);
     expect(vapidFromEnv({} as NodeJS.ProcessEnv)).toBeNull();
     expect(vapidFromEnv({ MONITOR_VAPID_PUBLIC_KEY: "a", MONITOR_VAPID_PRIVATE_KEY: "b", NEXT_PUBLIC_APP_URL: "https://m.example.com" } as unknown as NodeJS.ProcessEnv)?.subject).toBe("https://m.example.com");
   });

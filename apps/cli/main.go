@@ -22,6 +22,7 @@ Commands:
   servers list|get|create     manage monitored servers
   checks list|create|delete   manage checks (website/http, tcp, ping, snmp, ssl, dns, domain, heartbeat, agent checks...)
   incidents list|ack|resolve  work with incidents
+  maintenance list|start|end  silence a server or check during planned work
   status                      one-screen health summary (exit 10 if degraded)
   enroll-token <server-id>    mint a 15-minute agent enrollment token
   completion bash|zsh|fish    print a shell completion script
@@ -67,6 +68,8 @@ func (a *App) Run(args []string) int {
 		err = a.checks(rest)
 	case "incidents":
 		err = a.incidents(rest)
+	case "maintenance":
+		err = a.maintenance(rest)
 	case "status":
 		err = a.status(rest)
 	case "enroll-token":

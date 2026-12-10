@@ -237,7 +237,9 @@ export function validateDefinition(raw: unknown): Result<DashboardDefinition> {
     if (ids.has(w.id)) return bad(`${where}: duplicate id.`);
     ids.add(w.id);
     const title = typeof w.title === "string" ? w.title.trim().slice(0, 80) : "";
-    const config = validateConfig(w.type, w.config, vars, where);
+    // Canonical shape carries the type inside config (see Widget); a top-level `type` is accepted as input and normalised away.
+    const type = w.type ?? (isObj(w.config) ? w.config.type : undefined);
+    const config = validateConfig(type, w.config, vars, where);
     if (!config.ok) return config;
     widgets.push({ id: w.id, title, w: intIn(w.w, 1, GRID_COLUMNS, 2), h: intIn(w.h, 1, 4, 1), config: config.value });
   }

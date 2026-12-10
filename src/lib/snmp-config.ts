@@ -3,7 +3,7 @@
  * Plaintext secrets (`community`, `authPassword`, `privPassword`) only travel to POST /api/checks, which encrypts them into
  * `communityCiphertext` / `authPasswordCiphertext` / `privPasswordCiphertext` (src/lib/secrets.ts) and strips them from every response.
  */
-export const SNMP_AUTH_PROTOCOLS = ["MD5", "SHA"] as const;
+export const SNMP_AUTH_PROTOCOLS = ["MD5", "SHA", "SHA256"] as const;
 export const SNMP_PRIV_PROTOCOLS = ["DES", "AES"] as const;
 export type SnmpSecurityLevel = "noAuthNoPriv" | "authNoPriv" | "authPriv";
 
@@ -31,7 +31,7 @@ export function validateSnmpInterfacesFields(c: Record<string, unknown>, hostnam
     config.username = username;
     const level: SnmpSecurityLevel = c.securityLevel === "noAuthNoPriv" || c.securityLevel === "authNoPriv" || c.securityLevel === "authPriv" ? c.securityLevel : c.privProtocol ? "authPriv" : c.authProtocol ? "authNoPriv" : "noAuthNoPriv";
     if (level !== "noAuthNoPriv") {
-      if (!(SNMP_AUTH_PROTOCOLS as readonly string[]).includes(String(c.authProtocol))) return fail("Authentication protocol must be MD5 or SHA.");
+      if (!(SNMP_AUTH_PROTOCOLS as readonly string[]).includes(String(c.authProtocol))) return fail("Authentication protocol must be MD5, SHA or SHA256.");
       const authPassword = text(c.authPassword, 256);
       if (!authPassword || authPassword.length < 8) return fail("The SNMPv3 authentication password must be 8 to 256 characters.");
       config.authProtocol = c.authProtocol;

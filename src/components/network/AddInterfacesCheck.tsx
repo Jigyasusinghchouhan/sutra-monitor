@@ -44,7 +44,7 @@ export function AddInterfacesCheck({ serverId, defaultHostname = "", onCreated }
             <NativeSelectOption value="authPriv">authPriv (authenticated and encrypted)</NativeSelectOption><NativeSelectOption value="authNoPriv">authNoPriv (authenticated)</NativeSelectOption><NativeSelectOption value="noAuthNoPriv">noAuthNoPriv (none)</NativeSelectOption>
           </NativeSelect></div>
         {form.securityLevel !== "noAuthNoPriv" && <div className="row" style={{ gap: 10 }}>
-          <div className="field"><Label htmlFor="if-ap">Auth protocol</Label><NativeSelect id="if-ap" value={form.authProtocol} onChange={(e) => set("authProtocol", e.target.value)}><NativeSelectOption value="SHA">SHA</NativeSelectOption><NativeSelectOption value="MD5">MD5</NativeSelectOption></NativeSelect></div>
+          <div className="field"><Label htmlFor="if-ap">Auth protocol</Label><NativeSelect id="if-ap" value={form.authProtocol} onChange={(e) => set("authProtocol", e.target.value)}><NativeSelectOption value="SHA">SHA</NativeSelectOption><NativeSelectOption value="SHA256">SHA-256</NativeSelectOption><NativeSelectOption value="MD5">MD5</NativeSelectOption></NativeSelect></div>
           <div className="field"><Label htmlFor="if-apw">Auth password</Label><Input id="if-apw" type="password" autoComplete="new-password" value={form.authPassword} onChange={(e) => set("authPassword", e.target.value)} /></div>
         </div>}
         {form.securityLevel === "authPriv" && <div className="row" style={{ gap: 10 }}>

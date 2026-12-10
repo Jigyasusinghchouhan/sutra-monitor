@@ -25,6 +25,9 @@ describe("threshold", () => {
   it("duration 0 fires on the latest sample", () => {
     expect(evaluateRule(gt(80, 0), series(2, () => 81), NOW).firing).toBe(true);
   });
+  it("duration 0 judges a bucket that started seconds before now", () => {
+    expect(evaluateRule(gt(80, 0), [{ t: NOW - 40_000, v: 90 }], NOW).firing).toBe(true);
+  });
   it("supports < <= and =", () => {
     const mk = (op: "<" | "<=" | "=", value: number): RuleSpec => ({ condition: { kind: "threshold", op, value }, durationMinutes: 0 });
     expect(evaluateRule(mk("<", 10), series(1, () => 5), NOW).firing).toBe(true);

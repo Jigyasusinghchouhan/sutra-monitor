@@ -665,7 +665,7 @@ func (a *App) status(args []string) error {
 
 // ---- completion ----
 
-const cmds = "servers checks incidents status enroll-token completion version help"
+const cmds = "servers checks incidents maintenance status enroll-token completion version help"
 
 func (a *App) completion(args []string) int {
 	if len(args) != 1 {
@@ -682,6 +682,7 @@ func (a *App) completion(args []string) int {
     servers) COMPREPLY=( $(compgen -W "list get create" -- "$cur") );;
     checks) COMPREPLY=( $(compgen -W "list create delete" -- "$cur") );;
     incidents) COMPREPLY=( $(compgen -W "list ack resolve" -- "$cur") );;
+    maintenance) COMPREPLY=( $(compgen -W "list start end" -- "$cur") );;
     completion) COMPREPLY=( $(compgen -W "bash zsh fish" -- "$cur") );;
   esac
 }
@@ -697,6 +698,7 @@ _sutra() {
     servers) _values 'sub' list get create;;
     checks) _values 'sub' list create delete;;
     incidents) _values 'sub' list ack resolve;;
+    maintenance) _values 'sub' list start end;;
     completion) _values 'shell' bash zsh fish;;
   esac
 }
@@ -708,6 +710,7 @@ complete -c sutra -n '__fish_use_subcommand' -a '%s'
 complete -c sutra -n '__fish_seen_subcommand_from servers' -a 'list get create'
 complete -c sutra -n '__fish_seen_subcommand_from checks' -a 'list create delete'
 complete -c sutra -n '__fish_seen_subcommand_from incidents' -a 'list ack resolve'
+complete -c sutra -n '__fish_seen_subcommand_from maintenance' -a 'list start end'
 complete -c sutra -n '__fish_seen_subcommand_from completion' -a 'bash zsh fish'
 `, cmds)
 	default:

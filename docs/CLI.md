@@ -23,6 +23,9 @@ A missing, expired or revoked token yields HTTP 401; the CLI prints an explicit 
 | `sutra checks delete <id>` | archives the check |
 | `sutra incidents list [--status open\|resolved\|auto_resolved] [--severity S] [--server ID] [--q text]` | |
 | `sutra incidents ack <id>...` / `resolve <id>...` | |
+| `sutra maintenance list [--active]` | maintenance windows |
+| `sutra maintenance start (--server ID \| --check ID) [--for 2h \| --ends RFC3339] [--starts RFC3339] [--reason text]` | silences alerts; omit `--for`/`--ends` for an open-ended window |
+| `sutra maintenance end <id>` | ends a window now |
 | `sutra status` | server health counts and open incidents; exit 10 when degraded |
 | `sutra completion bash\|zsh\|fish` | e.g. `source <(sutra completion bash)` |
 

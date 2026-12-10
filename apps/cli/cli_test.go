@@ -126,3 +126,37 @@ func TestMissingEnv(t *testing.T) {
 		t.Fatal("completion")
 	}
 }
+
+func TestMaintenanceStartEnd(t *testing.T) {
+	var got map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == "POST" && r.URL.Path == "/api/maintenance":
+			_ = json.NewDecoder(r.Body).Decode(&got)
+			w.WriteHeader(201)
+			w.Write([]byte(`{"id":"m1"}`))
+		case r.Method == "PATCH" && r.URL.Path == "/api/maintenance/m1":
+			w.Write([]byte(`{"ended":true}`))
+		case r.Method == "GET":
+			w.Write([]byte(`{"windows":[{"id":"m1","scope":"server","endedAt":null,"endsAt":null,"startsAt":"2020-01-01T00:00:00Z"},{"id":"m2","scope":"check","endedAt":"2020-01-02T00:00:00Z"}]}`))
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer srv.Close()
+	if code, out, _ := run(t, srv, "maintenance", "start", "--server", "s1", "--for", "2h", "--reason", "patching"); code != 0 || !strings.Contains(out, "m1") {
+		t.Fatalf("start code=%d out=%s", code, out)
+	}
+	if got["scope"] != "server" || got["targetId"] != "s1" || got["endsAt"] == nil || got["reason"] != "patching" {
+		t.Fatalf("body=%v", got)
+	}
+	if code, _, _ := run(t, srv, "maintenance", "start", "--server", "a", "--check", "b"); code != ExitUsage {
+		t.Fatalf("want usage, got %d", code)
+	}
+	if code, out, _ := run(t, srv, "maintenance", "list", "--active", "-o", "json"); code != 0 || strings.Contains(out, "m2") || !strings.Contains(out, "m1") {
+		t.Fatalf("list code=%d out=%s", code, out)
+	}
+	if code, _, _ := run(t, srv, "maintenance", "end", "m1"); code != 0 {
+		t.Fatalf("end code=%d", code)
+	}
+}

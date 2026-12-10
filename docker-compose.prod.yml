@@ -1,7 +1,8 @@
 # Production self-host stack: Postgres + migrations + web + worker + Caddy (automatic TLS).
 #   cp deploy/prod.env.example .env.prod && chmod 600 .env.prod   # fill in every value
 #   docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
-# Only Caddy publishes ports. Secrets live in .env.prod (env_file); never commit it.
+# Only Caddy publishes ports. Secrets live in .env.prod; never commit it. Only web and worker read the whole file
+# (env_file, so optional SMTP/site variables reach the app); postgres, migrate and caddy get only what they need.
 name: sutra
 x-hardening: &hardening
   restart: unless-stopped
@@ -18,6 +19,7 @@ x-app-env: &app-env
   DATABASE_SSL: disable
   NEXT_PUBLIC_APP_URL: https://${SUTRA_DOMAIN:?set SUTRA_DOMAIN}
   MONITOR_ENV_NAME: ${MONITOR_ENV_NAME:-production}
+  MONITOR_ENCRYPTION_KEY: ${MONITOR_ENCRYPTION_KEY:?set MONITOR_ENCRYPTION_KEY (openssl rand -hex 32)}
 
 services:
   postgres:
@@ -25,7 +27,6 @@ services:
     image: postgres:16-alpine
     read_only: false            # postgres writes to its data dir and /var/run/postgresql
     user: "70:70"
-    env_file: [.env.prod]
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-sutra_monitor}
       POSTGRES_USER: ${POSTGRES_USER:-sutra}
@@ -46,7 +47,6 @@ services:
     image: sutra-monitor-migrator:${IMAGE_TAG:-local}
     <<: *hardening
     restart: "no"               # one-shot
-    env_file: [.env.prod]
     environment: *app-env
     depends_on:
       postgres: { condition: service_healthy }
@@ -99,7 +99,6 @@ services:
   caddy:
     <<: *hardening
     image: caddy:2-alpine
-    env_file: [.env.prod]
     environment:
       SUTRA_DOMAIN: ${SUTRA_DOMAIN}
     ports:

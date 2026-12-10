@@ -29,7 +29,7 @@ These are planning heuristics extrapolated from the design (one worker process, 
 
 Rules of thumb: roughly 100-250 agents per web vCPU (heartbeat ingest is small JSON + inserts, DB-bound); about 1 check/s per 0.1-0.2 vCPU of worker for HTTP checks; storage grows with `check_results` (see retention settings and `scripts/partition-check-results.mjs`). Beyond ~5,000 checks the single worker is the ceiling.
 
-## Upgrade procedure
+## Upgrade procedure (short form; full guide in UPGRADE.md)
 1. Back up (`scripts/backup-db.sh`) and verify (`scripts/restore-check.sh`). Record the current image tag.
 2. Build and push the new immutable tag (web and migrator).
 3. Migrations are additive/backward compatible with the previous version, so old pods keep serving while they run.

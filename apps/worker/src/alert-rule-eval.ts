@@ -71,7 +71,8 @@ export function evaluateRule(rule: RuleSpec, points: MetricPoint[], nowMs: numbe
     if (!latest) return { firing: false, value: null, reason: "no recent data" };
     const need = rule.durationMinutes * MIN;
     const windowStart = nowMs - need;
-    const inWindow = upto.filter((p) => p.t >= windowStart);
+    // Samples are bucketed by their start minute, so with duration 0 the latest bucket is always judged (it is older than `nowMs`).
+    const inWindow = need === 0 ? [latest] : upto.filter((p) => p.t >= windowStart);
     if (inWindow.length === 0) return { firing: false, value: null, reason: "no recent data" };
     // The series must actually cover the duration: a rule "for 10 min" cannot fire off 2 minutes of history.
     const covered = need === 0 || upto[0].t <= windowStart + 2 * MIN;

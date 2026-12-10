@@ -3,7 +3,6 @@ import { db } from "@/lib/db";
 import { authorize } from "@/lib/authz";
 import { logAudit } from "@/lib/audit";
 import { fail, failFrom, ok } from "@/lib/api-response";
-import { DASHBOARD_SELECT } from "@/lib/dashboards-server";
 import { MAX_DASHBOARDS_PER_USER, validateDefinition, validateDescription, validateName } from "@/lib/dashboards";
 import { TEMPLATE_INFO, TEMPLATE_KEYS, buildTemplate, type TemplateKey } from "@/lib/dashboard-templates";
 
