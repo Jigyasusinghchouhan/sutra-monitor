@@ -1,0 +1,39 @@
+name: AI review
+# First-pass review of every pull request, plus replies when someone answers a review thread or mentions @claude.
+# Advisory only: it cannot approve or merge. Fork PRs get no secrets from GitHub, so they are skipped.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  pull_request_review_comment:
+    types: [created]
+  issue_comment:
+    types: [created]
+concurrency:
+  group: ai-review-${{ github.event.pull_request.number || github.event.issue.number }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  review:
+    if: >-
+      (github.event_name == 'pull_request' && github.event.pull_request.draft == false
+        && github.event.pull_request.head.repo.full_name == github.repository
+        && github.actor != 'dependabot[bot]')
+      || (github.event_name != 'pull_request' && github.actor != 'claude[bot]'
+        && contains(github.event.comment.body, '@claude'))
+      || (github.event_name == 'pull_request_review_comment' && github.actor != 'claude[bot]'
+        && github.event.comment.in_reply_to_id != null)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions: { contents: read, pull-requests: write, issues: write, id-token: write }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 1 }
+      - uses: anthropics/claude-code-action@v1
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          prompt: |
+            Review this pull request following .github/REVIEW_GUIDELINES.md. Post inline comments on specific lines for real
+            problems and one short summary comment. If you were triggered by a reply or an @claude mention, answer that
+            comment: check the new code, say whether the concern is resolved, and resolve the thread if it is.
+          claude_args: --max-turns 12
