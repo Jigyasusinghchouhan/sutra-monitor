@@ -48,6 +48,14 @@ export function buildInstallInstructions({ os, url, token }: { os: OsFamily; url
       return { os: family, title: "Docker", where: "Copy apps/agent/docker-compose.yml to any machine with Docker (Linux servers, or Docker Desktop on Windows and macOS, Intel or Apple Silicon) and run this in the same folder. The image is multi-architecture, so Docker picks the right one. On Windows and macOS the container runs inside Docker Desktop's Linux VM: it reports your containers, images, networks, volumes and the VM's resources, not the Windows or macOS host itself. To monitor the machine itself, use the Windows or macOS tab.", notes, steps: [
         { label: "Start the agent container", command: `MONITOR_URL=${u} MONITOR_ENROLLMENT_TOKEN=${t} docker compose up -d` },
       ] };
+    case "bsd":
+    case "unix":
+    case "embedded":
+      return { os: family, title: family === "bsd" ? "BSD" : family === "unix" ? "Unix (Solaris, illumos, AIX)" : "Embedded / IoT / router", where: "Run as root on the device. This installs the universal Go agent: one static binary for every CPU (x86, ARM, MIPS, RISC-V, POWER, s390x), no Node.js or Docker needed. It reports CPU, memory, disk, uptime, volumes and top processes.", notes: [...notes, "On a router with little flash (OpenWrt), the binary is about 6 MB. Docker, systemd and PM2 inventory is only available from the Node agent on Linux."], steps: [
+        { label: "Download, verify and start the agent", command: `curl -fsSL https://raw.githubusercontent.com/Jigyasusinghchouhan/sutra-monitor/main/scripts/install-agent-go.sh | sudo MONITOR_URL=${u} MONITOR_ENROLLMENT_TOKEN=${t} sh` },
+      ] };
+    case "network":
+      return { os: family, title: "Network device (agentless)", where: "Nothing to install: the dashboard checks the device from the worker. After adding it, create an ICMP ping check and an SNMP check (Configuration, Checks) pointing at the device address.", notes: ["Make sure the worker can reach the device on the network. For SNMP, enable SNMP v2c or v3 on the device with a read-only community or user."], steps: [] };
     default:
       return { os: "linux", title: "Linux", where: "Run on the server from the repository root.", notes, steps: [
         { label: "1. Build the agent", command: "npm ci && npm run agent:build" },

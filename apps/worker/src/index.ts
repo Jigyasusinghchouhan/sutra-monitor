@@ -4,11 +4,21 @@ import { Client, Pool, PoolClient } from "pg";
 import { processNotifications } from "./notifications.js";
 import { runSubscriberAlerts } from "./subscriptions.js"; // F14 per-person alerts
 import { applyRetention, maintainPartitions, rollupHourly } from "./maintenance.js";
+import { applyMetricsRetention } from "./custom-metrics-maintenance.js";
+import { applyLogRetention, maintainLogPartitions } from "./logs-maintenance.js";
 import { deadmanConfigured, pingDeadman } from "./deadman.js";
 import { runPostureCheck } from "./ops-posture.js";
+import { runAlertRules } from "./alert-rules.js";
+import { syncTickets } from "./ticketing.js";
+import { runReportSchedules } from "./report-schedules.js";
+import { runK8sChecks } from "./k8s-checks.js";
 import { sslProbe } from "./ssl-probe.js";
+import { snmpInterfacesProbe } from "./snmp-interfaces.js";
 import { dnsProbe, domainProbe, effectiveIntervalSec, heartbeatProbe, probeWithConfirmation, tcpProbe, type ProbeResult } from "./extra-probes.js";
+import { pingProbe, snmpProbe } from "./network-probes.js";
 import { decryptSecret } from "./secrets.js";
+import { apiFlowProbe } from "./api-flow.js";
+import { applyLocationQuorum, pruneProbeResults } from "./probe-locations.js";
 import { safeFetch, TargetBlockedError } from "./safe-fetch.js";
 import { queueEscalations, queueReminders, agentHeartbeatProbe, agentOfflineTimeoutMs, evaluateIncident, resolveOrphanedIncidents, sweepServerHealth, sweepServerStatuses, syncAgentHeartbeatChecks, type Check } from "./incidents.js";
 export type { Check } from "./incidents.js";
@@ -220,7 +230,7 @@ async function loadNotificationTuning(client: PoolClient): Promise<{ repeatMinut
 }
 
 /** Check types the worker itself probes (everything else is reported by agents, or is the agent-heartbeat check). */
-const WORKER_RUN_TYPES = new Set(["website", "ssl", "domain", "dns", "tcp", "heartbeat"]);
+const WORKER_RUN_TYPES = new Set(["website", "ssl", "domain", "dns", "tcp", "heartbeat", "api_flow", "snmp_interfaces", "ping", "snmp"]);
 
 const lastEvaluatedResult = new Map<string, number>();
 const evaluationFailures = new Map<string, number>(); // consecutive evaluation errors per check
@@ -255,12 +265,22 @@ async function runCheck(check: Check, globalFlappingCooldownMinutes: number): Pr
               case "domain": return await domainProbe(check);
               case "dns": return await dnsProbe(check);
               case "tcp": return await tcpProbe(check);
+              case "snmp_interfaces": return await snmpInterfacesProbe(client, check);
+              case "api_flow": return await apiFlowProbe(check);
+              case "ping": return await pingProbe(check);
+              case "snmp": return await snmpProbe(check);
               default: return await heartbeatProbe(client, check);
             }
           };
           // Passive/slow-changing types are never re-confirmed: a missed ping or an expiry date does not flap.
-          const confirmations = ["website", "ssl", "dns", "tcp"].includes(check.checkType) ? (check.confirmations ?? 0) : 0;
-          const result = await probeWithConfirmation(run, confirmations);
+          const confirmations = ["website", "ssl", "dns", "tcp", "api_flow", "ping", "snmp"].includes(check.checkType) ? (check.confirmations ?? 0) : 0;
+          const primaryResult = await probeWithConfirmation(run, confirmations);
+          // Multi-location: fold remote probe locations into one quorum verdict (no-op without assigned locations).
+          let result = primaryResult;
+          if (["website", "ssl", "dns", "tcp"].includes(check.checkType)) {
+            try { result = await applyLocationQuorum(client, check, primaryResult); await pruneProbeResults(client); }
+            catch (error) { console.error(JSON.stringify({ event: "probe_quorum_error", checkId: check.id, error: error instanceof Error ? error.message : "Unknown error" })); }
+          }
           await insertResult(client, probed, result);
           await evaluateIncident(client, check, flappingCooldownMinutes);
         } finally { client.release(); }
@@ -521,6 +541,13 @@ async function main() {
   void loop("maintenance_partitions", 60 * 60_000, 10 * 60_000, () => runMaintenanceTask("maintenance_partitions", () => maintainPartitions(pool)));
   void loop("maintenance_rollup", 60_000, 10 * 60_000, () => runMaintenanceTask("maintenance_rollup", () => rollupHourly(pool)));
   void loop("maintenance_retention", 6 * 60 * 60_000, 60 * 60_000, () => runMaintenanceTask("maintenance_retention", () => applyRetention(pool)));
+  void loop("maintenance_metrics_retention", 6 * 60 * 60_000, 60 * 60_000, () => runMaintenanceTask("maintenance_metrics_retention", () => applyMetricsRetention(pool)));
+  void loop("maintenance_log_partitions", 60 * 60_000, 10 * 60_000, () => runMaintenanceTask("maintenance_log_partitions", () => maintainLogPartitions(pool)));
+  void loop("maintenance_log_retention", 6 * 60 * 60_000, 60 * 60_000, () => runMaintenanceTask("maintenance_log_retention", () => applyLogRetention(pool)));
+  void loop("k8s_checks", 30_000, 5 * 60_000, () => runMaintenanceTask("k8s_checks", async () => { const c = await pool.connect(); try { return await runK8sChecks(pool, (await loadNotificationTuning(c)).flappingCooldownMinutes); } finally { c.release(); } }));
+  void loop("alert_rules", 30_000, 5 * 60_000, () => runMaintenanceTask("alert_rules", async () => { const c = await pool.connect(); try { return await runAlertRules(pool, (await loadNotificationTuning(c)).flappingCooldownMinutes); } finally { c.release(); } }));
+  void loop("report_schedules", 30_000, 5 * 60_000, () => runMaintenanceTask("report_schedules", () => runReportSchedules(pool)));
+  void loop("ticket_sync", 20_000, 5 * 60_000, () => runMaintenanceTask("ticket_sync", () => syncTickets(pool)));
   void loop("ops_posture", 5 * 60_000, 60_000, () => runMaintenanceTask("ops_posture", () => runPostureCheck(pool)));
   if (deadmanConfigured()) void loop("deadman", 60_000, 5 * 60_000, async () => { await runMaintenanceTask("deadman_ping", async () => { const r = await pingDeadman(pool); if (!r.pinged) throw new Error(`dead-man ping withheld: ${r.reason}`); return r; }); });
   else console.warn(JSON.stringify({ event: "deadman_disabled", note: "MONITOR_DEADMAN_URL is not set: there is no external signal if this whole host goes down" }));

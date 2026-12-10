@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { getCurrentAdmin } from "@/lib/auth";
+import { auditTokenRefusal, resolveApiToken } from "@/lib/api-tokens";
+import { scopeAllows } from "@/lib/api-token-core";
 
 /**
  * Single server-side authorization point for every dashboard API route. Roles map to explicit
@@ -59,8 +61,25 @@ export async function authorize(
   permission: Permission,
   options: Options = {},
 ): Promise<{ admin: AuthorizedAdmin } | { error: NextResponse }> {
-  const admin = await getCurrentAdmin() as AuthorizedAdmin | null;
+  // `Authorization: Bearer sutra_pat_...` (personal API token) is used INSTEAD of the cookie when present; an invalid token never
+  // falls back to a cookie. Tokens are limited by scope on top of the owner's role (see api-token-core.ts).
+  const tokenAuth = await resolveApiToken();
+  let tokenScope: string | null = null;
+  let admin: AuthorizedAdmin | null;
+  if (tokenAuth === "invalid") {
+    await auditTokenRefusal("invalid_expired_or_revoked");
+    return { error: NextResponse.json({ error: "Unauthorized" }, { status: 401 }) };
+  } else if (tokenAuth !== "none") {
+    admin = tokenAuth.admin as AuthorizedAdmin;
+    tokenScope = tokenAuth.scope;
+  } else {
+    admin = await getCurrentAdmin() as AuthorizedAdmin | null;
+  }
   if (!admin) return { error: NextResponse.json({ error: "Unauthorized" }, { status: 401 }) };
+  if (tokenScope !== null && !scopeAllows(tokenScope, permission)) {
+    await auditTokenRefusal("scope_insufficient", { permission, scope: tokenScope, actorId: admin.id });
+    return { error: NextResponse.json({ error: "This API token's scope does not allow this operation.", code: "TOKEN_SCOPE" }, { status: 403 }) };
+  }
   if (admin.mustChangePassword && !options.allowMustChange) {
     return { error: NextResponse.json({ error: "Password change required.", code: "PASSWORD_CHANGE_REQUIRED" }, { status: 403 }) };
   }

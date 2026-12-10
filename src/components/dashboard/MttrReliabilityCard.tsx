@@ -34,6 +34,7 @@ export function MttrReliabilityCard({ incidents }: MttrReliabilityCardProps) {
       };
     }
 
+    // eslint-disable-next-line react-hooks/purity -- the 14-day window is relative to now; recomputed whenever incidents change
     const now = Date.now();
     const fourteenDaysAgo = now - 14 * 86400000;
     const resolved = incidents.filter((i) => i.status === "resolved" && i.resolvedAt);

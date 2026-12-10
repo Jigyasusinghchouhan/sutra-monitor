@@ -1,0 +1,39 @@
+{{- if .Values.migration.enabled }}
+# Runs before every upgrade (and after first install, once the bundled DB exists). Migrations are
+# additive and ledgered (schema_migrations) and serialised by an advisory lock, so re-runs are safe.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "sutra.name" . }}-migrate
+  labels: {{- include "sutra.labels" . | nindent 4 }}
+  annotations:
+    "helm.sh/hook": post-install,pre-upgrade
+    "helm.sh/hook-weight": "0"
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: {{ .Values.migration.backoffLimit }}
+  activeDeadlineSeconds: 900
+  template:
+    metadata:
+      labels: {{- include "sutra.selector" (dict "root" $ "component" "migrate") | nindent 8 }}
+    spec:
+      restartPolicy: OnFailure
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{ toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext: {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: migrate
+          image: {{ include "sutra.migratorImage" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["node", "scripts/migrate.mjs"]
+          env:
+            {{- include "sutra.env" . | nindent 12 }}
+          resources:
+            requests: { cpu: 50m, memory: 128Mi }
+            limits: { memory: 256Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+{{- end }}

@@ -1,0 +1,71 @@
+{{- if not .Values.sutra.url }}{{ fail "Set sutra.url (the https URL of Sutra Monitor)" }}{{- end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "sutra-k8s-collector.name" . }}
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "sutra-k8s-collector.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ include "sutra-k8s-collector.name" . }}
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  template:
+    metadata:
+      labels: {{- include "sutra-k8s-collector.labels" . | nindent 8 }}
+      {{- with .Values.podAnnotations }}
+      annotations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      serviceAccountName: {{ include "sutra-k8s-collector.name" . }}
+      automountServiceAccountToken: true
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: collector
+          image: "{{ .Values.image.repository }}:{{ default .Chart.AppVersion .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          env:
+            - name: SUTRA_URL
+              value: {{ .Values.sutra.url | quote }}
+            - name: SUTRA_INTERVAL
+              value: {{ .Values.sutra.interval | quote }}
+            - name: SUTRA_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "sutra-k8s-collector.secretName" . }}
+                  key: token
+            {{- if .Values.sutra.caConfigMap }}
+            - name: SUTRA_CA_FILE
+              value: /etc/sutra-ca/ca.crt
+            {{- end }}
+          {{- if .Values.sutra.caConfigMap }}
+          volumeMounts:
+            - { name: sutra-ca, mountPath: /etc/sutra-ca, readOnly: true }
+          {{- end }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          resources: {{- toYaml .Values.resources | nindent 12 }}
+      {{- if .Values.sutra.caConfigMap }}
+      volumes:
+        - name: sutra-ca
+          configMap: { name: {{ .Values.sutra.caConfigMap | quote }} }
+      {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity: {{- toYaml . | nindent 8 }}
+      {{- end }}

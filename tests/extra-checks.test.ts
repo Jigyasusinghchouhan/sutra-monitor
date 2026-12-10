@@ -166,3 +166,18 @@ describe("extra check form", () => {
   });
   it("builds the ping URL", () => { expect(heartbeatPingUrl("https://m.example.com/", "tok")).toBe("https://m.example.com/api/heartbeat/tok"); });
 });
+
+describe("network presets", () => {
+  it("builds a ping and an SNMP check per preset", async () => {
+    const { buildNetworkPresetBodies, NETWORK_PRESETS } = await import("../src/lib/extra-check-form");
+    for (const p of NETWORK_PRESETS) {
+      const r = buildNetworkPresetBodies(p, " 10.0.0.1 ");
+      expect(r.bodies).toHaveLength(2);
+      expect(r.bodies![0]).toMatchObject({ checkType: "ping", config: { hostname: "10.0.0.1" } });
+      expect(r.bodies![1]).toMatchObject({ checkType: "snmp", config: { hostname: "10.0.0.1", port: 161 } });
+    }
+    expect((buildNetworkPresetBodies("printer", "p").bodies![1] as { config: { oid: string } }).config.oid).toBe("1.3.6.1.2.1.43.10.2.1.4.1.1");
+    expect((buildNetworkPresetBodies("ups", "u").bodies![1] as { config: { oid: string } }).config.oid).toBe("1.3.6.1.2.1.33.1.2.1.0");
+    expect(buildNetworkPresetBodies("router", "  ").error).toBeTruthy();
+  });
+});

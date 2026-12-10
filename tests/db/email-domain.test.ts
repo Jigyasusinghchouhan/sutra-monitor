@@ -6,7 +6,7 @@ const { getCurrentAdmin } = vi.hoisted(() => ({ getCurrentAdmin: vi.fn() }));
 vi.mock("@/lib/auth", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/auth")>()), getCurrentAdmin }));
 process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
 process.env.MONITOR_BOOTSTRAP_TOKEN = "t".repeat(32);
-delete process.env.MONITOR_ALLOWED_EMAIL_DOMAIN;
+process.env.MONITOR_ALLOWED_EMAIL_DOMAIN = "sutra.ai"; // the restriction is opt-in for open-source installs
 
 const pool = hasDb ? makePool() : (null as never);
 afterAll(async () => { await pool?.end(); });

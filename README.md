@@ -16,7 +16,8 @@ Sutra Monitor watches your servers, containers, services and websites, opens inc
 
 | Area | What you get |
 |---|---|
-| **Agents** | Linux, Windows, macOS and Docker. amd64, arm64, arm/v7, arm/v6, ppc64le, s390x. CPU, memory, disk, network, uptime, top processes, listening ports, volumes, scheduled tasks. |
+| **Agents** | **Node agent** for Linux, Windows, macOS and Docker (amd64, arm64, arm/v7, arm/v6, ppc64le, s390x): full host inventory. **Go agent**, one static binary for 29 OS/CPU targets (Linux on x86, ARM, MIPS, RISC-V, POWER, s390x; Windows; macOS; FreeBSD, OpenBSD, NetBSD, Solaris, illumos, AIX). See [docs/SUPPORT_MATRIX.md](docs/SUPPORT_MATRIX.md). |
+| **Network devices** | Agentless ICMP ping and SNMP v1/v2c checks for routers, switches, firewalls, printers and UPS units. |
 | **Services** | systemd units and timers (Linux), Windows services, launchd jobs (macOS), PM2 processes. |
 | **Docker** | Containers, images, networks and volumes per host, with health and restart state. |
 | **Checks** | HTTP(S), SSL expiry, domain expiry, DNS, TCP, heartbeat (cron / dead-man) and AWS instance checks. |

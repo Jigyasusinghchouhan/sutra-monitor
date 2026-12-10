@@ -14,7 +14,7 @@ const dash = (v: string | number | null | undefined) => (v === null || v === und
  * Server Dashboard hides by default), images, networks and volumes. Read-only inventory, so nothing is hidden or filtered
  * by "monitored".
  */
-export function DockerInventoryTab({ serverId }: { serverId: string }) {
+export function DockerInventoryTab({ serverId, skipContainers = false }: { serverId: string; skipContainers?: boolean }) {
   const containers = useLiveData(() => api.docker(serverId), `docker-all:${serverId}`);
   const images = useLiveData(() => api.dockerImages().then((all) => all.filter((i) => i.serverId === serverId)), `docker-images:${serverId}`);
   const networks = useLiveData(() => api.dockerNetworks().then((all) => all.filter((n) => n.serverId === serverId)), `docker-networks:${serverId}`);
@@ -47,9 +47,9 @@ export function DockerInventoryTab({ serverId }: { serverId: string }) {
 
   return (
     <div className="stack">
-      <DataTable title={`Containers${containers.data ? ` (${containers.data.containers.length})` : ""}`} rows={containers.data?.containers ?? null} error={containers.error} onRetry={() => void containers.reload()}
+      {!skipContainers && <DataTable title={`Containers${containers.data ? ` (${containers.data.containers.length})` : ""}`} rows={containers.data?.containers ?? null} error={containers.error} onRetry={() => void containers.reload()}
         rowKey={(r) => r.name} columns={containerCols} searchText={(r) => `${r.name} ${r.image ?? ""}`} searchPlaceholder="Search containers…" defaultSort={{ key: "name", dir: "asc" }}
-        emptyTitle="No containers reported" emptyBody="Docker isn't installed on this machine, isn't running, or the agent can't reach it." storageKey={`dk-containers:${serverId}`} />
+        emptyTitle="No containers reported" emptyBody="Docker isn't installed on this machine, isn't running, or the agent can't reach it." storageKey={`dk-containers:${serverId}`} />}
       <DataTable title={`Images${images.data ? ` (${images.data.length})` : ""}`} rows={images.data ?? null} error={images.error} onRetry={() => void images.reload()}
         rowKey={(r) => `${r.repository}:${r.tag}`} columns={imageCols} searchText={(r) => `${r.repository} ${r.tag}`} searchPlaceholder="Search images…" defaultSort={{ key: "repo", dir: "asc" }}
         emptyTitle="No Docker images reported" emptyBody="No images were found on this machine." storageKey={`dk-images:${serverId}`} />

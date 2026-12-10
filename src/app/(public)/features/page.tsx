@@ -37,9 +37,9 @@ function List({ items, kind }: { items: typeof implemented; kind: "implemented" 
   return (
     <ul className="!space-y-3">
       {items.map((f) => (
-        <li key={f.name} className="!ml-0 !list-none rounded-lg border border-line bg-white p-4">
+        <li key={f.name} className="!ml-0 !list-none rounded-lg border border-[var(--border)] bg-[var(--surface-1)] p-4">
           <div className="flex flex-wrap items-center gap-2">
-            <h3 className="text-sm font-semibold text-ink">{f.name}</h3>
+            <h3 className="text-sm font-semibold text-[var(--text-primary)]">{f.name}</h3>
             <Pill kind={kind} />
           </div>
           <p className="mt-1">{f.desc}</p>

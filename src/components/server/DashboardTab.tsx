@@ -23,6 +23,8 @@ import { Button } from "@/components/ui/button";
 import { CheckDownFor } from "@/components/features/f03-downfor";
 import { SnoozeRowAction } from "@/components/features/f04-snooze";
 import { F13_EMPTY } from "@/lib/features/f13-states";
+import { ServerSection } from "@/components/server/ServerSection";
+import type { ReactNode } from "react";
 
 const RANGES = ["1H", "6H", "24H", "7D", "30D"] as const;
 type LogTarget = { targetType: "systemd_service" | "systemd_timer" | "docker_container" | "pm2_process"; target: string; checkId?: string };
@@ -31,7 +33,7 @@ const processTarget = (s: ServiceDto) => `${s.owner ?? ""}:${s.name}`;
 
 const scrollToTable = (id: string) => window.setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" }), 0);
 
-export function DashboardTab({ server }: { server: ServerDto }) {
+export function DashboardTab({ server, showDocker = true, showServices = true, servicesExtra, servicesExtraCount = 0, dockerExtra }: { server: ServerDto; showDocker?: boolean; showServices?: boolean; servicesExtra?: ReactNode; servicesExtraCount?: number; dockerExtra?: ReactNode }) {
   const id = server.id;
   const [range, setRange] = useState<MetricsRange>("24H");
   const metrics = useLiveData(() => api.metrics(id, range), `metrics:${id}:${range}`);
@@ -136,8 +138,9 @@ export function DashboardTab({ server }: { server: ServerDto }) {
 
   return (
     <div className="stack">
+      <ServerSection id="trends" title="Resource trends" count={null}>
       <div className="section-head">
-        <h2>Status</h2>
+        <span className="muted" style={{ fontSize: 12 }}>Range</span>
         <RangeToggle value={range} onChange={(v) => setRange(v as MetricsRange)} options={RANGES} />
       </div>
       {metrics.error && !metrics.data && <div className="banner banner-warning" role="status">Resource trends unavailable: {metrics.error}</div>}
@@ -151,27 +154,26 @@ export function DashboardTab({ server }: { server: ServerDto }) {
           <div className="mcard-meter"><Meter value={server.heartbeatAgeSec == null ? null : Math.min(100, (server.heartbeatAgeSec / 600) * 100)} warn={15} crit={100} label="Heartbeat age against the 10 minute offline limit" /></div>
           <div className="mcard-foot">{fmtDateTime(server.lastHeartbeat)}</div>
         </div>
-        <SplitCountCard label="Docker" running={dockerCounts.running} failed={dockerCounts.failed} active={pressed(dockerFilters)} onToggle={(w) => toggle(dockerFilters, setDockerFilters, w)} sub={`${dockerCounts.total} containers${dockerCounts.stopped ? ` · ${dockerCounts.stopped} ${COMPONENT_STATUS.stopped.label.toLowerCase()}` : ""}`} />
-        <SplitCountCard label="Services" running={serviceCounts.running} failed={serviceCounts.failed} active={pressed(serviceFilters)} onToggle={(w) => toggle(serviceFilters, setServiceFilters, w)} sub={`${serviceCounts.total} services, processes & databases`} />
+        {showDocker && <SplitCountCard label="Docker" running={dockerCounts.running} failed={dockerCounts.failed} active={pressed(dockerFilters)} onToggle={(w) => toggle(dockerFilters, setDockerFilters, w)} sub={`${dockerCounts.total} containers${dockerCounts.stopped ? ` · ${dockerCounts.stopped} ${COMPONENT_STATUS.stopped.label.toLowerCase()}` : ""}`} />}
+        {showServices && <SplitCountCard label="Services" running={serviceCounts.running} failed={serviceCounts.failed} active={pressed(serviceFilters)} onToggle={(w) => toggle(serviceFilters, setServiceFilters, w)} sub={`${serviceCounts.total} services, processes & databases`} />}
       </div>
 
       <ServerTrends serverId={id} />
 
       <ServerInsights docker={dockerCounts} services={serviceCounts} rangeLabel={range}
-        onPickDocker={(st) => { setDockerFilters({ ...dockerFilters, status: st }); scrollToTable("srv-docker-anchor"); }}
-        onPickServices={(st) => { setServiceFilters({ ...serviceFilters, status: st }); scrollToTable("srv-services-anchor"); }} series={[
+        onPickDocker={(st) => { setDockerFilters({ ...dockerFilters, status: st }); scrollToTable("docker"); }}
+        onPickServices={(st) => { setServiceFilters({ ...serviceFilters, status: st }); scrollToTable("services"); }} series={[
         { label: "CPU", values: series("cpuPercent"), warn: cur?.cpu?.warningAt ?? 80, crit: cur?.cpu?.criticalAt ?? 90 },
         { label: "Memory", values: series("memPercent"), warn: cur?.memory?.warningAt ?? 80, crit: cur?.memory?.criticalAt ?? 90 },
         { label: "Disk", forecast: true, values: series("diskPercent"), warn: cur?.disk?.warningAt ?? 80, crit: cur?.disk?.criticalAt ?? 90 },
       ]} />
+      </ServerSection>
+
 
       {notice && <div className={`banner banner-${notice.tone}`} role="status" style={{ marginBottom: 0 }}>{notice.text}<Button variant="ghost" size="sm" style={{ marginLeft: "auto" }} onClick={() => setNotice(null)}>Dismiss</Button></div>}
 
-      <div id="srv-docker-anchor" />
-      <DataTable title="Docker containers" rows={dockerRows} error={docker.error} onRetry={() => void docker.reload()} rowKey={(r) => r.name} columns={dockerCols} filters={dockerFilterDefs}
-        filterValues={dockerFilters} onFilterValuesChange={setDockerFilters} searchText={(r) => `${r.name} ${r.image ?? ""}`} searchPlaceholder="Search containers…"
-        defaultSort={{ key: "status", dir: "asc" }} rowClassName={(r) => (r.status === "failed" ? "dt-row-bad" : undefined)}
-        emptyIcon={<IconBox className="icon-svg" />} {...F13_EMPTY.containers} storageKey={`srv-docker`} />
+      {showServices && (
+        <ServerSection id="services" title="Services" count={serviceCounts.total + servicesExtraCount} hint={serviceCounts.failed > 0 ? `${serviceCounts.failed} failed` : undefined}>
       <div className="svc-toolbar" style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 10, flexWrap: "wrap" }}>
         <span className="muted" style={{ fontSize: 13 }}>{canAct ? `systemd on ${server.name}` : needAgent}</span>
         {hiddenOff > 0 && (
@@ -191,6 +193,20 @@ export function DashboardTab({ server }: { server: ServerDto }) {
         defaultSort={{ key: "status", dir: "asc" }} rowClassName={(r) => (r.status === "failed" ? "dt-row-bad" : undefined)}
         emptyIcon={<IconTerminal className="icon-svg" />} {...F13_EMPTY.services} storageKey="srv-services" />
 
+          {servicesExtra}
+        </ServerSection>
+      )}
+
+      {showDocker && (
+        <ServerSection id="docker" title="Docker" count={dockerCounts.total} hint={dockerCounts.failed > 0 ? `${dockerCounts.failed} failed` : undefined}>
+      <div id="srv-docker-anchor" />
+      <DataTable title="Docker containers" rows={dockerRows} error={docker.error} onRetry={() => void docker.reload()} rowKey={(r) => r.name} columns={dockerCols} filters={dockerFilterDefs}
+        filterValues={dockerFilters} onFilterValuesChange={setDockerFilters} searchText={(r) => `${r.name} ${r.image ?? ""}`} searchPlaceholder="Search containers…"
+        defaultSort={{ key: "status", dir: "asc" }} rowClassName={(r) => (r.status === "failed" ? "dt-row-bad" : undefined)}
+        emptyIcon={<IconBox className="icon-svg" />} {...F13_EMPTY.containers} storageKey={`srv-docker`} />
+          {dockerExtra}
+        </ServerSection>
+      )}
       {logs && <LogsModal serverId={id} targetType={logs.targetType} target={logs.target} checkId={logs.checkId} onClose={() => setLogs(null)} />}
 
       <ConfirmDialog

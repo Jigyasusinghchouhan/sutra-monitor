@@ -32,6 +32,9 @@ export function issueLabel(checkType: string, category?: ComponentCategory): str
     case "domain": return "Domain expiring or lookup failing";
     case "dns": return "DNS resolution problem";
     case "tcp": return "TCP port unreachable";
+    case "api_flow": return "API flow failing";
+    case "ping": return "Device not answering ping";
+    case "snmp": return "SNMP check failing";
     case "heartbeat": return "Scheduled job missed its check-in";
     default: return "Check failing";
   }
@@ -46,8 +49,9 @@ export function componentName(checkType: string, name: string, config: Record<st
   if (checkType === "launchd_job") return typeof c.label === "string" ? c.label : name;
   if (checkType === "pm2_process") return typeof c.owner === "string" && typeof c.name === "string" ? `${c.owner}/${c.name}` : name;
   if (checkType === "website") return typeof c.url === "string" ? c.url : name;
-  if (checkType === "ssl" || checkType === "dns" || checkType === "tcp") return typeof c.hostname === "string" ? c.hostname : name;
+  if (checkType === "ssl" || checkType === "dns" || checkType === "tcp" || checkType === "ping" || checkType === "snmp") return typeof c.hostname === "string" ? c.hostname : name;
   if (checkType === "domain") return typeof c.domain === "string" ? c.domain : name;
+  if (checkType === "api_flow") return name;
   return name;
 }
 

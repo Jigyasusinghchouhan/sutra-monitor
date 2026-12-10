@@ -8,10 +8,12 @@ import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { api } from "@/lib/api-client";
+import IntegrationsSection from "@/components/config/IntegrationsSection";
 import { CHANNEL_KINDS, CHANNEL_LABEL, type ChannelKind } from "@/lib/notification-channel-kinds";
 
 type Channel = { id: string; kind: ChannelKind; name: string; enabled: boolean; policyOnly: boolean; signed: boolean; targetHint: string | null };
-type Step = { delayMinutes: number; channelId: string };
+type Step = { delayMinutes: number; channelId: string | null; scheduleId?: string | null };
+type ScheduleOpt = { id: string; name: string };
 type Policy = { id: string; name: string; enabled: boolean; serverId: string | null; serverName: string | null; steps: Array<Step & { order: number; channelName: string; kind: ChannelKind }> };
 type ServerOpt = { id: string; name: string };
 
@@ -26,6 +28,7 @@ export default function AlertRoutingSection() {
   const [channels, setChannels] = useState<Channel[]>([]);
   const [policies, setPolicies] = useState<Policy[]>([]);
   const [servers, setServers] = useState<ServerOpt[]>([]);
+  const [schedules, setSchedules] = useState<ScheduleOpt[]>([]);
   const [groupWindow, setGroupWindow] = useState("0");
   const [message, setMessage] = useState("");
   // new channel form
@@ -41,7 +44,8 @@ export default function AlertRoutingSection() {
 
   const load = useCallback(async () => {
     try {
-      const [c, p, g, list] = await Promise.all([fetch("/api/notification-channels"), fetch("/api/escalation-policies"), fetch("/api/notifications/grouping"), api.servers()]);
+      const [c, p, g, list, oc] = await Promise.all([fetch("/api/notification-channels"), fetch("/api/escalation-policies"), fetch("/api/notifications/grouping"), api.servers(), fetch("/api/on-call")]);
+      if (oc.ok) setSchedules(((await oc.json()) as { schedules: ScheduleOpt[] }).schedules.map((s) => ({ id: s.id, name: s.name })));
       if (c.ok) setChannels(((await c.json()) as { channels: Channel[] }).channels);
       if (p.ok) setPolicies(((await p.json()) as { policies: Policy[] }).policies);
       if (g.ok) setGroupWindow(String(((await g.json()) as { groupWindowSeconds: number }).groupWindowSeconds));
@@ -59,7 +63,7 @@ export default function AlertRoutingSection() {
   }
 
   async function addChannel() {
-    const done = await run(() => call("POST", "/api/notification-channels", { kind, name, target, signingSecret: kind === "webhook" ? signingSecret : undefined, policyOnly }), "Channel added.");
+    const done = await run(() => call("POST", "/api/notification-channels", { kind, name, target: kind === "web_push" ? "devices" : target, signingSecret: kind === "webhook" ? signingSecret : undefined, policyOnly }), "Channel added.");
     if (done) { setName(""); setTarget(""); setSigningSecret(""); setPolicyOnly(false); }
   }
 
@@ -72,7 +76,7 @@ export default function AlertRoutingSection() {
   async function addPolicy() {
     const done = await run(() => call("POST", "/api/escalation-policies", {
       name: policyName, serverId: policyServer || null,
-      steps: steps.map((s) => ({ delayMinutes: Number(s.delayMinutes), channelId: s.channelId })),
+      steps: steps.map((s) => (s.channelId.startsWith("oncall:") ? { delayMinutes: Number(s.delayMinutes), scheduleId: s.channelId.slice(7) } : { delayMinutes: Number(s.delayMinutes), channelId: s.channelId })),
     }), "Escalation policy added.");
     if (done) { setPolicyName(""); setPolicyServer(""); setSteps([{ delayMinutes: "0", channelId: "" }]); }
   }
@@ -107,7 +111,9 @@ export default function AlertRoutingSection() {
                 {CHANNEL_KINDS.map((k) => <NativeSelectOption key={k} value={k}>{CHANNEL_LABEL[k]}</NativeSelectOption>)}
               </NativeSelect></div>
             <div className="field"><Label>Name</Label><Input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. #ops-alerts" /></div>
-            {kind === "email" ? (
+            {kind === "web_push" ? (
+              <div className="field" style={{ minWidth: 280 }}><span style={{ color: "var(--text-faint)", fontSize: 11.5 }}>Sends to every device that enabled notifications on its Profile page. Needs MONITOR_VAPID_* keys (docs/MOBILE.md).</span></div>
+            ) : kind === "email" ? (
               <div className="field" style={{ minWidth: 280 }}><Label>Recipients (1 to 20, separated by commas or new lines)</Label>
                 <textarea className="input" rows={2} value={target} onChange={(e) => setTarget(e.target.value)} placeholder="oncall@example.com, team@example.com" style={{ width: "100%" }} />
                 <span style={{ color: "var(--text-faint)", fontSize: 11.5 }}>Sent through the SMTP server configured under Settings &gt; Notifications.</span></div>
@@ -164,7 +170,8 @@ export default function AlertRoutingSection() {
                   <Input style={{ width: 100 }} type="number" min={0} max={1440} value={s.delayMinutes} onChange={(e) => setSteps(steps.map((x, j) => (j === i ? { ...x, delayMinutes: e.target.value } : x)))} /></div>
                 <div className="field"><Label>Notify</Label>
                   <NativeSelect value={s.channelId} onChange={(e) => setSteps(steps.map((x, j) => (j === i ? { ...x, channelId: e.target.value } : x)))}>
-                    <NativeSelectOption value="">Choose a channel…</NativeSelectOption>
+                    <NativeSelectOption value="">Choose a channel or on-call schedule…</NativeSelectOption>
+                    {schedules.map((sc) => <NativeSelectOption key={sc.id} value={`oncall:${sc.id}`}>On call: {sc.name}</NativeSelectOption>)}
                     {usable.map((c) => <NativeSelectOption key={c.id} value={c.id}>{c.name} ({CHANNEL_LABEL[c.kind]})</NativeSelectOption>)}
                   </NativeSelect></div>
                 {steps.length > 1 && <Button type="button" variant="secondary" size="sm" onClick={() => setSteps(steps.filter((_, j) => j !== i))}>Remove step</Button>}
@@ -177,6 +184,7 @@ export default function AlertRoutingSection() {
           </div>
         </CardContent>
       </Card>
+      <IntegrationsSection />
     </div>
   );
 }

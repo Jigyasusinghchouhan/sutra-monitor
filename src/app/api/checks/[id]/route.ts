@@ -3,7 +3,9 @@ import { db } from "@/lib/db";
 import { authorize } from "@/lib/authz";
 import { logAudit } from "@/lib/audit";
 import { encryptSecret } from "@/lib/secrets";
+import { sealSnmpSecrets, scrubSnmpSecrets } from "@/lib/snmp-secrets";
 import { validateCheckConfig } from "@/lib/check-validation";
+import { scrubApiFlowConfig } from "@/lib/api-flow-config";
 import { parseReliability, RELIABILITY_COLUMNS } from "@/lib/check-reliability";
 
 export const runtime = "nodejs";
@@ -11,6 +13,8 @@ export const runtime = "nodejs";
 /** config.authPasswordCiphertext never leaves this route — the client only ever sees whether
  * basic auth is configured, same pattern as every other encrypted secret in this app. */
 function scrubConfig(config: Record<string, unknown> | null): Record<string, unknown> | null {
+  config = scrubSnmpSecrets(config);
+  if (config && typeof config === "object" && Array.isArray((config as Record<string, unknown>).steps)) return scrubApiFlowConfig(config);
   if (!config || typeof config !== "object" || !("authPasswordCiphertext" in config)) return config;
   const { authPasswordCiphertext: _authPasswordCiphertext, ...rest } = config;
   return { ...rest, authConfigured: true };
@@ -71,7 +75,8 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     }
     const typeRow = await db.query("SELECT check_type FROM checks WHERE id = $1 AND archived_at IS NULL", [id]);
     if (typeRow.rowCount !== 1) return NextResponse.json({ error: "Check not found." }, { status: 404 });
-    const validated = await validateCheckConfig(typeRow.rows[0].check_type as string, body.config);
+    const stored = typeRow.rows[0].check_type === "api_flow" ? await db.query("SELECT config FROM checks WHERE id = $1", [id]) : null;
+    const validated = await validateCheckConfig(typeRow.rows[0].check_type as string, body.config, (stored?.rows[0]?.config as Record<string, unknown> | undefined) ?? null);
     if (!validated.ok) return NextResponse.json({ error: validated.error }, { status: 400 });
     const config = { ...validated.config } as Record<string, unknown>;
     if (typeof config.authPassword === "string") {
@@ -85,6 +90,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
       }
       delete config.authPassword;
     }
+    sealSnmpSecrets(typeRow.rows[0].check_type as string, config);
     values.push(JSON.stringify(config));
     updates.push(`config = $${values.length}`);
   }

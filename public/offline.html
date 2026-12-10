@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Offline | Sutra</title>
+<style>
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; font-family: system-ui, sans-serif; background: #fff; color: #14231d; text-align: center; padding: 24px; }
+  main { max-width: 420px; }
+  h1 { font-size: 22px; margin: 0 0 8px; }
+  p { color: #4b5d55; line-height: 1.5; margin: 0 0 20px; }
+  button { background: #1C503E; color: #fff; border: 0; border-radius: 8px; padding: 10px 18px; font-size: 15px; cursor: pointer; }
+  @media (prefers-color-scheme: dark) { body { background: #0e1a15; color: #e6efe9; } p { color: #9db3a8; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>You are offline</h1>
+  <p>Sutra cannot reach the server. Live monitoring data is never stored on this device, so there is nothing to show until the connection is back.</p>
+  <button type="button" onclick="location.reload()">Try again</button>
+</main>
+</body>
+</html>

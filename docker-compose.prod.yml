@@ -1,0 +1,119 @@
+# Production self-host stack: Postgres + migrations + web + worker + Caddy (automatic TLS).
+#   cp deploy/prod.env.example .env.prod && chmod 600 .env.prod   # fill in every value
+#   docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
+# Only Caddy publishes ports. Secrets live in .env.prod; never commit it. Only web and worker read the whole file
+# (env_file, so optional SMTP/site variables reach the app); postgres, migrate and caddy get only what they need.
+name: sutra
+x-hardening: &hardening
+  restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  read_only: true
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "5" }
+
+x-app-env: &app-env
+  NODE_ENV: production
+  DATABASE_URL: postgres://${POSTGRES_USER:-sutra}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-sutra_monitor}
+  DATABASE_SSL: disable
+  NEXT_PUBLIC_APP_URL: https://${SUTRA_DOMAIN:?set SUTRA_DOMAIN}
+  MONITOR_ENV_NAME: ${MONITOR_ENV_NAME:-production}
+  MONITOR_ENCRYPTION_KEY: ${MONITOR_ENCRYPTION_KEY:?set MONITOR_ENCRYPTION_KEY (openssl rand -hex 32)}
+
+services:
+  postgres:
+    <<: *hardening
+    image: postgres:16-alpine
+    read_only: false            # postgres writes to its data dir and /var/run/postgresql
+    user: "70:70"
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-sutra_monitor}
+      POSTGRES_USER: ${POSTGRES_USER:-sutra}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    shm_size: 256m
+    stop_grace_period: 60s
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  migrate:
+    build: { context: ., dockerfile: Dockerfile, target: migrator }
+    image: sutra-monitor-migrator:${IMAGE_TAG:-local}
+    <<: *hardening
+    restart: "no"               # one-shot
+    environment: *app-env
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  web:
+    build: { context: ., dockerfile: Dockerfile }
+    image: sutra-monitor-web:${IMAGE_TAG:-local}
+    <<: *hardening
+    env_file: [.env.prod]
+    environment:
+      <<: *app-env
+      DB_MAX_CONNECTION: ${DB_MAX_CONNECTION:-10}
+    tmpfs: [/tmp, /app/.next/cache]
+    mem_limit: 768m
+    pids_limit: 256
+    stop_grace_period: 30s
+    depends_on:
+      postgres: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/api/ready"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    expose: ["3000"]
+
+  worker:
+    image: sutra-monitor-web:${IMAGE_TAG:-local}
+    <<: *hardening
+    command: ["node", "apps/worker/dist/index.js"]
+    env_file: [.env.prod]
+    environment:
+      <<: *app-env
+      DB_MAX_CONNECTION: ${WORKER_DB_MAX_CONNECTION:-8}
+    tmpfs: [/tmp]
+    mem_limit: 512m
+    pids_limit: 256
+    stop_grace_period: 30s
+    # Singleton: never use `deploy.replicas`/--scale > 1 (advisory lock; see docs/HA.md).
+    depends_on:
+      web: { condition: service_started }
+    healthcheck:
+      test: ["CMD", "node", "-e", "const s=require('fs').statSync('/tmp/worker-alive'); if (Date.now()-s.mtimeMs>90000) process.exit(1)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+
+  caddy:
+    <<: *hardening
+    image: caddy:2-alpine
+    environment:
+      SUTRA_DOMAIN: ${SUTRA_DOMAIN}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./deploy/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    tmpfs: [/tmp]
+    depends_on:
+      web: { condition: service_healthy }
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:

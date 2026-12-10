@@ -150,6 +150,9 @@ function failureSummary(check: Check, consecutiveFailures: number): string {
   if (check.checkType === "agent_heartbeat") {
     return `No heartbeat from ${check.name.replace(/^Agent heartbeat — /, "")} for over ${Math.round(agentOfflineTimeoutMs / 1000)}s — the monitoring agent or the host itself may be down. Checks on this server are NOT being monitored until it recovers.`;
   }
+  if (check.checkType === "k8s_workload" || check.checkType === "k8s_node") return `${typeof check.config.description === "string" ? check.config.description : check.name} (cluster ${check.name.split(":")[0]})`;
+  if (check.checkType === "external_alert") return `${check.name} — ${typeof check.config.description === "string" ? check.config.description : "reported by an external alert source"}${typeof check.config.sourceName === "string" ? ` (via ${check.config.sourceName})` : ""}`.slice(0, 1000);
+  if (check.checkType === "metric_rule") return `Alert rule firing: ${check.name} — ${typeof check.config.description === "string" ? check.config.description : "condition met"}`;
   return `${check.name} has failed ${consecutiveFailures} consecutive checks`;
 }
 

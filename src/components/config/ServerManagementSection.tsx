@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { OS_FAMILIES, OS_FAMILY_EMOJI, OS_FAMILY_SHORT, type OsFamily } from "@/lib/os-family";
+import { OS_PICKER_FAMILIES, OS_FAMILY_EMOJI, OS_FAMILY_SHORT, type OsFamily } from "@/lib/os-family";
 import { heartbeatAgeLabel } from "@/lib/status";
 import type { ServerDto } from "@/lib/api-types";
 import { api, type ServerCreateBody } from "@/lib/api-client";
@@ -26,7 +26,7 @@ export function ServerManagementSection() {
   const [values, setValues] = useState<ServerFormValues>(serverFormFrom());
   const [formError, setFormError] = useState("");
   const [saving, setSaving] = useState(false);
-  const [enrollment, setEnrollment] = useState<{ serverName: string; token: string; expiresAt: string; osFamily: OsFamily | null } | null>(null);
+  const [enrollment, setEnrollment] = useState<{ serverName: string; expiresAt: string; osFamily: OsFamily | null; hostname: string; token: string | null } | null>(null);
   const [notice, setNotice] = useState<{ tone: "good" | "critical"; text: string } | null>(null);
   const [serverToRemove, setServerToRemove] = useState<ServerDto | null>(null);
   const [view, setView] = useState<"cards" | "table">("cards");
@@ -45,10 +45,15 @@ export function ServerManagementSection() {
     setForm({ mode: "edit", server });
   }
 
-  async function enroll(server: Pick<ServerDto, "id" | "name" | "osFamily">) {
+  async function enroll(server: Pick<ServerDto, "id" | "name" | "osFamily" | "hostLabel">) {
+    if ((server.osFamily as string | null) === "network") {
+      // Network devices run no agent: skip the token and go straight to adding checks.
+      setEnrollment({ serverName: server.name, token: null, expiresAt: "", osFamily: server.osFamily, hostname: server.hostLabel });
+      return;
+    }
     try {
       const t = await api.createEnrollment(server.id);
-      setEnrollment({ serverName: server.name, token: t.token, expiresAt: t.expiresAt, osFamily: server.osFamily });
+      setEnrollment({ serverName: server.name, token: t.token, expiresAt: t.expiresAt, osFamily: server.osFamily, hostname: server.hostLabel });
     } catch (e) {
       setNotice({ tone: "critical", text: e instanceof Error ? e.message : "Could not create enrollment token." });
     }
@@ -241,7 +246,7 @@ export function ServerManagementSection() {
 
       <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
         <button type="button" style={chip(osFilter === "all")} onClick={() => setOsFilter("all")} aria-pressed={osFilter === "all"}>All <span className="muted">{data?.length ?? 0}</span></button>
-        {OS_FAMILIES.map((o) => (
+        {OS_PICKER_FAMILIES.map((o) => (
           <button key={o} type="button" style={chip(osFilter === o)} onClick={() => setOsFilter(o)} aria-pressed={osFilter === o}>
             <span aria-hidden="true">{OS_FAMILY_EMOJI[o]}</span>{OS_FAMILY_SHORT[o]} <span className="muted">{osCounts.get(o) ?? 0}</span>
           </button>
@@ -272,8 +277,11 @@ export function ServerManagementSection() {
           <div className="panel" style={{ padding: 32, textAlign: "center" }}>
             <div aria-hidden="true" style={{ fontSize: 40 }}>🖥️</div>
             <h3 style={{ margin: "8px 0 4px" }}>{data.length === 0 ? "No servers configured yet" : "No servers match"}</h3>
-            <p className="muted" style={{ margin: "0 0 14px" }}>{data.length === 0 ? "Add your first server to generate an agent enrollment token and install command." : "Try a different OS filter or search."}</p>
-            {data.length === 0 && <Button variant="primary" onClick={openAdd}>Add server</Button>}
+            <p className="muted" style={{ margin: "0 0 14px" }}>{data.length === 0 ? "Add your first server to generate an agent enrollment token and install command." : "No server matches the current OS filter or search."}</p>
+            <div style={{ display: "flex", gap: 8, justifyContent: "center", flexWrap: "wrap" }}>
+              {data.length > 0 && <Button variant="secondary" onClick={() => { setOsFilter("all"); setQuery(""); }}>Clear filters</Button>}
+              <Button variant="primary" onClick={openAdd}>{data.length === 0 ? "Add your first server" : "Add server"}</Button>
+            </div>
           </div>
         ) : (
           <div style={{ display: "grid", gap: 14, gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 300px), 1fr))" }}>
@@ -298,7 +306,7 @@ export function ServerManagementSection() {
                   <div className="mono muted" style={{ fontSize: 11.5 }}>☁️ {r.awsInstanceId ?? "–"} · {r.awsRegion ?? "–"}</div>
                 )}
                 <footer style={{ display: "flex", gap: 6, flexWrap: "wrap", paddingTop: 10, borderTop: "1px solid var(--hairline)" }}>
-                  <Button variant="secondary" size="sm" onClick={() => void enroll(r)}>🔑 Token</Button>
+                  <Button variant="secondary" size="sm" onClick={() => void enroll(r)}>{(r.osFamily as string | null) === "network" ? "📡 Add checks" : "🔑 Token"}</Button>
                   <Button variant="secondary" size="sm" onClick={() => openEdit(r)}>✏️ Edit</Button>
                   <Button variant="danger" size="sm" style={{ marginLeft: "auto" }} onClick={() => setServerToRemove(r)}>Remove</Button>
                 </footer>

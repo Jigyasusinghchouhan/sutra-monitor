@@ -14,7 +14,9 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
             i.opened_at AS "openedAt", i.acknowledged_at AS "acknowledgedAt", i.resolved_at AS "resolvedAt", i.escalated_at AS "escalatedAt", i.auto_resolved AS "autoResolved", i.root_cause AS "rootCause",
             c.name AS "checkName", c.check_type AS "checkType", c.config - ARRAY['authPasswordCiphertext', 'authPassword', 'headers', 'body', 'authUsername'] AS config,
             s.id AS "serverId", s.display_name AS "serverName", s.hostname,
-            ra.email AS "resolvedByEmail"
+            ra.email AS "resolvedByEmail",
+            COALESCE((SELECT json_agg(json_build_object('id', t.id, 'kind', ti.kind, 'integration', ti.name, 'key', t.external_key, 'url', t.url, 'status', t.status, 'error', t.last_error) ORDER BY t.created_at)
+                      FROM incident_external_tickets t JOIN ticket_integrations ti ON ti.id = t.integration_id WHERE t.incident_id = i.id), '[]'::json) AS "externalTickets"
      FROM incidents i
      JOIN checks c ON c.id = i.check_id
      LEFT JOIN servers s ON s.id = c.server_id

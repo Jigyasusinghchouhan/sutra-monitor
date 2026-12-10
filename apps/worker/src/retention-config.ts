@@ -3,7 +3,7 @@
 
 export type RetentionKey =
   | "rawResultsDays" | "rollupDays" | "resultKeysDays" | "ephemeralDays" | "notificationsDays"
-  | "auditLogDays" | "loginAttemptsDays" | "statusEventsDays" | "metricsDays";
+  | "auditLogDays" | "loginAttemptsDays" | "statusEventsDays" | "metricsDays" | "logsDays";
 
 export const RETENTION_META: Record<RetentionKey, { label: string; min: number; max: number; help: string }> = {
   rawResultsDays: { label: "Raw check results", min: 1, max: 90, help: "Whole daily partitions older than this are dropped. Dominant storage cost." },
@@ -15,6 +15,7 @@ export const RETENTION_META: Record<RetentionKey, { label: string; min: number; 
   loginAttemptsDays: { label: "Login attempts", min: 7, max: 365, help: "Throttling only needs the last 30 days." },
   statusEventsDays: { label: "Status events", min: 1, max: 90, help: "" },
   metricsDays: { label: "Server resource metrics", min: 1, max: 365, help: "" },
+  logsDays: { label: "Ingested logs", min: 1, max: 90, help: "Whole daily partitions older than this are dropped." },
 };
 
 export type RetentionPolicy = Record<RetentionKey, number>;
@@ -32,6 +33,7 @@ export const RETENTION_DEFAULTS: RetentionPolicy = {
   loginAttemptsDays: envNum("RETENTION_LOGIN_ATTEMPTS_DAYS", 30),
   statusEventsDays: 7,
   metricsDays: envNum("RETENTION_METRICS_DAYS", 30),
+  logsDays: envNum("RETENTION_LOGS_DAYS", 7),
 };
 
 export const RETENTION_KEYS = Object.keys(RETENTION_META) as RetentionKey[];

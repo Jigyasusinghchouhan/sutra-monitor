@@ -17,6 +17,7 @@ export function validateChannelName(name: unknown): string | null {
 }
 
 export function validateChannelTargetShape(kind: ChannelKind, target: unknown): string | null {
+  if (kind === "web_push") return target === "devices" ? null : "A web push channel has no target (it sends to every subscribed device).";
   if (kind === "email") { const r = validateRecipients(target); return r.ok ? null : r.error; }
   if (kind === "google_chat") return validateGoogleChatUrl(target);
   if (typeof target !== "string" || target.trim() === "") return kind === "pagerduty" ? "PagerDuty routing key is required." : "Webhook URL is required.";
@@ -33,7 +34,7 @@ export function normalizeTarget(kind: ChannelKind, target: string): string {
 /** Shape check plus the SSRF resolution check used for every operator-supplied outbound URL. */
 export async function validateChannelTarget(kind: ChannelKind, target: unknown): Promise<string | null> {
   const shape = validateChannelTargetShape(kind, target);
-  if (shape || kind === "pagerduty" || kind === "email") return shape;
+  if (shape || kind === "pagerduty" || kind === "email" || kind === "web_push") return shape;
   const parsed = validateTargetUrl((target as string).trim(), { httpsOnly: true });
   if (!parsed.ok) return parsed.error;
   const resolved = await validateResolvedTarget(parsed.url.hostname);
@@ -55,7 +56,8 @@ export function secretHint(kind: ChannelKind, plain: string | null): string | nu
   try { return `${new URL(plain).host}/…${tail}`; } catch { return `••••${tail}`; }
 }
 
-export type PolicyStepInput = { delayMinutes: number; channelId: string };
+/** A step notifies either a fixed channel or whoever is on call on a schedule (resolved when the step fires). Exactly one of the two is set. */
+export type PolicyStepInput = { delayMinutes: number; channelId: string | null; scheduleId: string | null };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const isUuid = (v: unknown): v is string => typeof v === "string" && UUID.test(v);
 
@@ -66,10 +68,12 @@ export function validateSteps(steps: unknown): { ok: true; steps: PolicyStepInpu
   for (const [i, raw] of steps.entries()) {
     const delay = Number((raw as { delayMinutes?: unknown })?.delayMinutes);
     const channelId = (raw as { channelId?: unknown })?.channelId;
+    const scheduleId = (raw as { scheduleId?: unknown })?.scheduleId;
     if (!Number.isInteger(delay) || delay < 0 || delay > 1440) return { ok: false, error: `Step ${i + 1}: delay must be a whole number of minutes between 0 and 1440.` };
-    if (!isUuid(channelId)) return { ok: false, error: `Step ${i + 1}: choose a channel.` };
+    if (isUuid(scheduleId) && (channelId === undefined || channelId === null || channelId === "")) { /* on-call step */ }
+    else if (!isUuid(channelId) || (scheduleId !== undefined && scheduleId !== null && scheduleId !== "")) return { ok: false, error: `Step ${i + 1}: choose a channel or an on-call schedule.` };
     if (out.length > 0 && delay < out[out.length - 1].delayMinutes) return { ok: false, error: `Step ${i + 1}: delays must not decrease from one step to the next.` };
-    out.push({ delayMinutes: delay, channelId });
+    out.push({ delayMinutes: delay, channelId: isUuid(channelId) ? channelId : null, scheduleId: isUuid(scheduleId) ? scheduleId : null });
   }
   return { ok: true, steps: out };
 }

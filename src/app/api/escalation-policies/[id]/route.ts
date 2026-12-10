@@ -26,13 +26,13 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
     if (steps && steps.ok) {
       await client.query("DELETE FROM escalation_steps WHERE policy_id = $1", [id]);
       for (const [i, step] of steps.steps.entries()) {
-        await client.query("INSERT INTO escalation_steps (policy_id, step_order, delay_minutes, channel_id) VALUES ($1, $2, $3, $4)", [id, i + 1, step.delayMinutes, step.channelId]);
+        await client.query("INSERT INTO escalation_steps (policy_id, step_order, delay_minutes, channel_id, oncall_schedule_id) VALUES ($1, $2, $3, $4, $5)", [id, i + 1, step.delayMinutes, step.channelId, step.scheduleId]);
       }
     }
     await client.query("COMMIT");
   } catch (error) {
     await client.query("ROLLBACK").catch(() => undefined);
-    if ((error as { code?: string }).code === "23503") return NextResponse.json({ error: "A channel in this policy no longer exists." }, { status: 400 });
+    if ((error as { code?: string }).code === "23503") return NextResponse.json({ error: "A channel or schedule in this policy no longer exists." }, { status: 400 });
     throw error;
   } finally { client.release(); }
   await logAudit({ actorId: admin.id, action: "escalation_policy.update", targetType: "escalation_policy", targetId: id, detail: { name: body?.name, enabled: body?.enabled, steps: steps && steps.ok ? steps.steps.length : undefined } });

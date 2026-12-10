@@ -1,63 +1,99 @@
 import Link from "next/link";
-import { PageHeader, Prose, Section } from "@/components/site/PageParts";
 import { pageMetadata } from "@/lib/site-metadata";
-import { PARENT_COMPANY, SITE_NAME, SITE_TAGLINE, siteConfig } from "@/lib/site";
+import { REPO_URL, SITE_HEADLINE, SITE_NAME, SITE_TAGLINE, siteConfig } from "@/lib/site";
 
 export const metadata = pageMetadata(
-  "About",
-  "Sutra is an infrastructure monitoring tool: a Linux agent on each server reports to one central dashboard, with incidents, notifications and a public status page.",
+  "Open-source infrastructure monitoring",
+  "Sutra is open-source infrastructure monitoring: one dashboard for Linux, Windows, macOS, Docker, BSD and network devices. Apache-2.0 open core, running in five minutes.",
   "/about",
 );
 
+const focus = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]";
+const btn = `inline-flex items-center rounded-lg px-4 py-2.5 text-sm font-semibold ${focus}`;
+
+const targets = [
+  { name: "Linux", note: "Agent with host, systemd, PM2 and Docker inventory" },
+  { name: "Windows", note: "Agent reporting host and service inventory" },
+  { name: "macOS", note: "Agent reporting host inventory" },
+  { name: "Docker", note: "Containers and images, per host" },
+  { name: "BSD, Unix and embedded", note: "Lightweight reporting for hosts that run no full agent" },
+  { name: "Network devices", note: "Switches, routers and appliances through checks" },
+];
+
+const quickstart = `git clone ${REPO_URL}.git
+cd sutra-monitor
+node scripts/dev-setup.mjs --seed
+npm run dev`;
+
 export default function AboutPage() {
-  const { repoUrl } = siteConfig();
+  const { contributingUrl, issuesUrl } = siteConfig();
+  const contributing = contributingUrl ?? `${REPO_URL}/blob/main/CONTRIBUTING.md`;
+  const security = `${REPO_URL}/blob/main/SECURITY.md`;
+  const matrix = `${REPO_URL}/blob/main/docs/SUPPORT_MATRIX.md`;
+  const ext = { target: "_blank", rel: "noopener noreferrer" } as const;
+  const link = `rounded-sm text-[var(--accent)] underline underline-offset-4 ${focus}`;
+
   return (
     <>
-      <PageHeader title={`About ${SITE_NAME}`} lead={SITE_TAGLINE} />
-      <Prose>
-        <Section title="What Sutra is">
-          <p>
-            {SITE_NAME} is an infrastructure-monitoring tool built by {PARENT_COMPANY}. It is a Next.js dashboard and API, a background worker that
-            evaluates checks and delivers alerts, and a Linux agent that reports host, Docker, systemd and PM2 state. Data is stored in PostgreSQL.
+      <section className="border-b border-[var(--border)] bg-[var(--surface-1)]">
+        <div className="mx-auto max-w-5xl px-6 py-16 sm:py-24">
+          <p className="text-xs font-semibold uppercase tracking-widest text-[var(--accent)]">Open-source infrastructure monitoring</p>
+          <h1 className="mt-3 text-4xl font-bold tracking-tight text-[var(--text-primary)] sm:text-6xl">{SITE_HEADLINE}</h1>
+          <p className="mt-5 max-w-2xl text-lg text-[var(--text-secondary)]">
+            {SITE_TAGLINE} {SITE_NAME} gives you servers, containers, websites and network gear in one place, with incidents, alerts and public status pages.
           </p>
-          <p>It is designed to answer three questions quickly: what is broken right now, since when, and how do I get to the logs.</p>
-        </Section>
+          <div className="mt-8 flex flex-wrap gap-3">
+            <a href={REPO_URL} {...ext} className={`${btn} bg-[var(--accent)] text-[var(--text-on-accent)] hover:bg-[var(--accent-hover)]`}>
+              View on GitHub<span className="sr-only"> (opens in a new tab)</span>
+            </a>
+            <a href="#quickstart" className={`${btn} border border-[var(--border-strong)] text-[var(--text-primary)] hover:bg-[var(--surface-2)]`}>Run it in 5 minutes</a>
+            <Link href="/status" className={`${btn} text-[var(--text-secondary)] hover:text-[var(--accent)]`}>Status page</Link>
+          </div>
+        </div>
+      </section>
 
-        <Section title="Problems it solves">
-          <ul>
-            <li>One place to see the health of every server instead of logging in to each one.</li>
-            <li>Automatic incidents when a check keeps failing, with how long it has been down and acknowledge/resolve tracking.</li>
-            <li>Notifications to Microsoft Teams, email (SMTP) and Power Automate when incidents open or recover.</li>
-            <li>A public status page and a wall display for operations teams.</li>
-            <li>An append-only audit log of state-changing actions, and role-based access (admin and viewer).</li>
+      <div className="mx-auto max-w-5xl space-y-16 px-6 py-14">
+        <section aria-labelledby="monitors">
+          <h2 id="monitors" className="text-2xl font-semibold text-[var(--text-primary)]">What it monitors</h2>
+          <ul className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {targets.map((t) => (
+              <li key={t.name} className="rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface-1)] p-4">
+                <h3 className="text-sm font-semibold text-[var(--text-primary)]">{t.name}</h3>
+                <p className="mt-1 text-sm text-[var(--text-secondary)]">{t.note}</p>
+              </li>
+            ))}
           </ul>
-        </Section>
+        </section>
 
-        <Section title="How it is built">
-          <p>
-            A small agent runs on each monitored Linux server. It sends outbound HTTPS heartbeats, so no inbound access to the server is needed.
-            Requests pass through nginx to the Next.js web application, which writes to PostgreSQL. A separate worker evaluates checks, opens and
-            closes incidents, probes websites and SSL certificates, and sends notifications.
-          </p>
-          <pre>{`agent (systemd or container) --HTTPS--> nginx --> web (Next.js) --> PostgreSQL
-                                                  worker --> Teams / SMTP / Power Automate`}</pre>
-          <p>
-            See <Link href="/features">Features</Link> for what is implemented and planned, and <Link href="/docs">Documentation</Link> for setup.
-          </p>
-        </Section>
+        <section id="quickstart" aria-labelledby="qs" className="scroll-mt-6">
+          <h2 id="qs" className="text-2xl font-semibold text-[var(--text-primary)]">Run it in 5 minutes</h2>
+          <p className="mt-2 text-sm text-[var(--text-secondary)]">Needs Node.js and a local PostgreSQL. The setup script prepares the environment and loads sample monitoring data.</p>
+          <pre tabIndex={0} aria-label="Quick start commands" className={`mono mt-4 overflow-x-auto rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface-2)] p-4 text-sm leading-7 text-[var(--text-primary)] ${focus}`}><code>{quickstart}</code></pre>
+          <p className="mt-3 text-sm text-[var(--text-secondary)]">Then open the printed local address and sign in. Full setup lives in the <Link href="/docs" className={link}>documentation</Link>.</p>
+        </section>
 
-        <Section title="Open-source vision">
-          <p>
-            {SITE_NAME} is positioned as open-source infrastructure monitoring. Read more on the <Link href="/open-source">open source</Link> page,
-            including the current licensing status.
+        <section aria-labelledby="matrix">
+          <h2 id="matrix" className="text-2xl font-semibold text-[var(--text-primary)]">Support matrix</h2>
+          <p className="mt-2 max-w-2xl text-sm leading-6 text-[var(--text-secondary)]">
+            Operating systems differ in what an agent can report. The support matrix lists, per platform, what is implemented, what is partial and what is planned, so you know before you deploy.
           </p>
-          {repoUrl && (
-            <p>
-              Source repository: <a href={repoUrl} rel="noopener noreferrer">{repoUrl}</a>
-            </p>
-          )}
-        </Section>
-      </Prose>
+          <p className="mt-3"><a href={matrix} {...ext} className={`text-sm ${link}`}>Read SUPPORT_MATRIX.md on GitHub<span className="sr-only"> (opens in a new tab)</span></a></p>
+        </section>
+
+        <section aria-labelledby="oc" className="rounded-[var(--radius-lg)] border border-[var(--accent-border)] bg-[var(--accent-wash)] p-6">
+          <h2 id="oc" className="text-xl font-semibold text-[var(--text-primary)]">Open core, Apache-2.0</h2>
+          <p className="mt-2 max-w-3xl text-sm leading-6 text-[var(--text-secondary)]">
+            The core of {SITE_NAME} is licensed under Apache-2.0: read it, run it, change it, self-host it. The architecture, runbook and security model are documented in the repository, and conventions such as per-route permissions and audit logging are enforced by tests.
+          </p>
+          <ul className="mt-4 flex flex-wrap gap-x-6 gap-y-2 text-sm">
+            <li><a href={REPO_URL} {...ext} className={link}>GitHub<span className="sr-only"> (opens in a new tab)</span></a></li>
+            <li><a href={contributing} {...ext} className={link}>Contributing<span className="sr-only"> (opens in a new tab)</span></a></li>
+            <li><a href={security} {...ext} className={link}>Security policy<span className="sr-only"> (opens in a new tab)</span></a></li>
+            {issuesUrl && <li><a href={issuesUrl} {...ext} className={link}>Issues<span className="sr-only"> (opens in a new tab)</span></a></li>}
+            <li><Link href="/open-source" className={link}>About the project</Link></li>
+          </ul>
+        </section>
+      </div>
     </>
   );
 }

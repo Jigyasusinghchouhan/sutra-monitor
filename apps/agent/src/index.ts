@@ -8,6 +8,7 @@ import os from "node:os";
 import { statfs } from "node:fs/promises";
 import { promisify } from "node:util";
 import { MAX_PROCESSES, WIN_NET_SCRIPT, WIN_PORTS_SCRIPT, WIN_PROCESSES_SCRIPT, WIN_SERVICES_SCRIPT, WIN_TASKS_SCRIPT, WIN_VOLUMES_SCRIPT, applyCpuDeltas, parseCrontab, parseDf, parseLaunchctlList, parseLsofListen, parseNetstatIb, parsePs, parseProcNetDev, parseSs, parseWindowsNet, parseWindowsPorts, parseWindowsProcesses, parseWindowsServices, parseWindowsTasks, parseWindowsVolumes, pm2OwnerFor, rankProcesses, throughput, type HostService, type ListeningPort, type RawProcess, type ScheduledTask, type TopProcess, type Volume } from "./hostinfo.js";
+import { startStatsd, statsdAggregator } from "./statsd.js";
 import { defaultCredentialPath, defaultDiskPath, formatOsName, isLinuxOnlyAction, normalizePlatform, parseVmStatAvailableMb, unsupportedMessage } from "./platform.js";
 
 const execFileAsync = promisify(execFile);
@@ -1021,6 +1022,7 @@ async function sendHeartbeat() {
     dockerVolumes: volumes ?? [],
     resources,
     agentHealth: readAgentHealth(),
+    ...(statsdActive ? { metrics: statsdAggregator.drain() } : {}), // optional StatsD aggregate; older servers ignore the field
   }, credential) as { credentialExpiresAt?: string | null; heartbeatIntervalSec?: number };
   // The dashboard owns the health-check frequency (Servers -> Configuration); adopt it unless pinned locally.
   if (!intervalPinnedByEnv && Number.isFinite(heartbeatReply.heartbeatIntervalSec) && (heartbeatReply.heartbeatIntervalSec as number) >= 10 && (heartbeatReply.heartbeatIntervalSec as number) <= 3600) {
@@ -1044,12 +1046,15 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Self-rescheduling loop: the next heartbeat starts only after the previous one finished, so slow
  * host commands can never pile up overlapping runs (each forking its own batch of processes). */
+let statsdActive = false;
+
 async function main() {
   const isLocal = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/.test(monitorUrl);
   if (!monitorUrl.startsWith("https://") && !isLocal && process.env.MONITOR_ALLOW_INSECURE_HTTP !== "true") {
     throw new Error("MONITOR_URL must be https:// (the agent sends a bearer credential). Set MONITOR_ALLOW_INSECURE_HTTP=true only for a trusted lab network.");
   }
   currentCredential = await loadCredential();
+  statsdActive = startStatsd() !== null;
   let failures = 0;
   for (;;) {
     const started = Date.now();

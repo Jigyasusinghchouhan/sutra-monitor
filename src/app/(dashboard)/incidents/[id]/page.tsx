@@ -14,6 +14,9 @@ import { Card, CardHeader, CardContent } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { DownFor } from "@/components/features/f03-downfor";
+import { IncidentTimeline, type TimelineEvent } from "@/components/incidents/IncidentTimeline";
+import { ToastRegion, useToasts } from "@/components/incidents/Toasts";
+import { Skeleton } from "@/components/ui/skeleton";
 
 function downloadIncidentPostmortem(
   incident: Incident,
@@ -87,7 +90,7 @@ function downloadIncidentPostmortem(
 
 type Incident = {
   id: string; checkId: string; checkName: string; checkType: string; serverId?: string; serverName?: string; hostname?: string;
-  severity: string; summary: string; rootCause?: string | null; status: string; openedAt: string; acknowledgedAt?: string; resolvedAt?: string; resolvedByEmail?: string; escalatedAt?: string; autoResolved?: boolean;
+  severity: string; summary: string; rootCause?: string | null; status: string; openedAt: string; acknowledgedAt?: string; resolvedAt?: string; resolvedByEmail?: string; acknowledgedByEmail?: string | null; escalatedAt?: string; autoResolved?: boolean;
 };
 type Notification = { id: string; skipReason?: string; nextAttemptAt?: string; channel: string; eventType: string; status: string; attempts: number; sentAt?: string; lastAttemptAt?: string; errorDetail?: string };
 type IncidentUpdate = { id: string; body: string; isPublic: boolean; createdAt: string; authorEmail?: string | null };
@@ -129,6 +132,7 @@ export default function IncidentDetailPage({ params }: { params: Promise<{ id: s
   const [updateText, setUpdateText] = useState("");
   const [updatePublic, setUpdatePublic] = useState(false);
   const [rootCauseDraft, setRootCauseDraft] = useState<string | null>(null);
+  const toasts = useToasts();
   const [notice, setNotice] = useState<{ tone: "good" | "critical"; text: string } | null>(null);
 
   useEffect(() => {
@@ -155,7 +159,13 @@ export default function IncidentDetailPage({ params }: { params: Promise<{ id: s
 
   async function updateIncident(action: "acknowledge" | "resolve") {
     const response = await fetch(`/api/incidents/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action }) });
-    if (response.ok && incident) setIncident({ ...incident, status: action === "resolve" ? "resolved" : "acknowledged" });
+    if (!response.ok) {
+      const payload = await response.json().catch(() => null) as { error?: string } | null;
+      toasts.error(payload?.error ?? `Could not ${action} the incident (${response.status}).`);
+      return;
+    }
+    toasts.success(action === "resolve" ? "Incident resolved." : "Incident acknowledged.");
+    if (incident) setIncident({ ...incident, status: action === "resolve" ? "resolved" : "acknowledged", ...(action === "acknowledge" ? { acknowledgedAt: new Date().toISOString(), acknowledgedByEmail: me?.email ?? null } : {}) });
   }
 
   async function addUpdate(event: FormEvent<HTMLFormElement>) {
@@ -166,6 +176,7 @@ export default function IncidentDetailPage({ params }: { params: Promise<{ id: s
     if (!response.ok) { setNotice({ tone: "critical", text: payload?.message ?? "Could not add the update." }); return; }
     setUpdates((u) => [...u, { id: payload.data.id, body: updateText.trim(), isPublic: updatePublic, createdAt: payload.data.createdAt, authorEmail: me?.email }]);
     setUpdateText(""); setUpdatePublic(false);
+    toasts.success("Update posted.");
   }
 
   async function saveRootCause() {
@@ -176,6 +187,7 @@ export default function IncidentDetailPage({ params }: { params: Promise<{ id: s
     if (!response.ok) { setNotice({ tone: "critical", text: payload?.message ?? "Could not save the root cause." }); return; }
     setIncident((i) => (i ? { ...i, rootCause: payload.data.rootCause } : i));
     setRootCauseDraft(null);
+    toasts.success("Root cause saved.");
   }
 
   async function escalateIncident() {
@@ -199,7 +211,8 @@ export default function IncidentDetailPage({ params }: { params: Promise<{ id: s
   async function performDelete() {
     if (!incident) return;
     const response = await fetch(`/api/incidents/${id}`, { method: "DELETE" });
-    if (response.ok) router.push("/incidents");
+    if (!response.ok) { const payload = await response.json().catch(() => null) as { error?: string } | null; toasts.error(payload?.error ?? `Could not delete the incident (${response.status}).`); return; }
+    router.push("/incidents");
   }
 
   function openReportForm(forResolve: boolean) {
@@ -234,15 +247,28 @@ export default function IncidentDetailPage({ params }: { params: Promise<{ id: s
   }
 
   if (notFound) return <div className="page"><Button asChild variant="ghost" size="sm"><Link href="/incidents"><IconChevronLeft />Back to incidents</Link></Button><Card style={{ padding: 40, textAlign: "center", color: "var(--text-faint)", marginTop: 16 }}>Incident not found.</Card></div>;
-  if (!incident) return <div className="page"><Button asChild variant="ghost" size="sm"><Link href="/incidents"><IconChevronLeft />Back to incidents</Link></Button></div>;
+  if (!incident) return (
+    <div className="page" aria-busy="true" aria-label="Loading incident">
+      <Button asChild variant="ghost" size="sm"><Link href="/incidents"><IconChevronLeft />Back to incidents</Link></Button>
+      <Skeleton style={{ height: 22, width: 90, marginTop: 14 }} /><Skeleton style={{ height: 30, width: "40%", marginTop: 10 }} />
+      <div className="split-grid" style={{ marginTop: 20 }}>
+        <Card style={{ padding: 16, display: "flex", flexDirection: "column", gap: 12 }}>{Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} style={{ height: 36 }} />)}</Card>
+        <Card style={{ padding: 16, display: "flex", flexDirection: "column", gap: 12 }}><Skeleton style={{ height: 60 }} /><Skeleton style={{ height: 60 }} /></Card>
+      </div>
+    </div>
+  );
 
-  const timeline = [
-    { at: incident.openedAt, label: "Incident created", detail: incident.summary },
-    ...(incident.acknowledgedAt ? [{ at: incident.acknowledgedAt, label: "Acknowledged", detail: "An engineer acknowledged this incident." }] : []),
-    ...(incident.resolvedAt ? [{ at: incident.resolvedAt, label: "Resolved", detail: incident.resolvedByEmail ? `Resolved by ${incident.resolvedByEmail}.` : "Auto-resolved — recovery threshold met." }] : []),
-    ...updates.map((u) => ({ at: u.createdAt, label: u.isPublic ? "Update (public)" : "Update", detail: u.body })),
-    ...notifications.filter((n) => n.sentAt).map((n) => ({ at: n.sentAt!, label: `${n.channel} notification sent`, detail: `${n.eventType} event, ${NOTIFICATION_STATUS[notificationStatus(n.status)].label}` })),
-  ].sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime());
+  const timeline: TimelineEvent[] = [
+    { at: incident.openedAt, kind: "opened", label: "Incident opened", detail: incident.summary },
+    ...notifications.filter((n) => n.sentAt).map((n): TimelineEvent => ({ at: n.sentAt!, kind: "notification", label: `Notification sent via ${n.channel}`, detail: `${n.eventType} event, ${NOTIFICATION_STATUS[notificationStatus(n.status)].label}` })),
+    ...(incident.acknowledgedAt ? [{ at: incident.acknowledgedAt, kind: "ack" as const, label: `Acknowledged by ${incident.acknowledgedByEmail ?? "an engineer"}` }] : []),
+    ...(incident.escalatedAt ? [{ at: incident.escalatedAt, kind: "escalated" as const, label: "Escalated" }] : []),
+    ...updates.map((u): TimelineEvent => ({ at: u.createdAt, kind: "update", label: `${u.isPublic ? "Public update" : "Update"}${u.authorEmail ? ` by ${u.authorEmail}` : ""}`, detail: u.body })),
+    ...(incident.rootCause && incident.resolvedAt ? [{ at: incident.resolvedAt, kind: "root_cause" as const, label: "Root cause", detail: incident.rootCause }] : []),
+    ...(incident.resolvedAt ? [{ at: incident.resolvedAt, kind: "resolved" as const, label: incident.resolvedByEmail ? `Resolved by ${incident.resolvedByEmail}` : "Auto-resolved", detail: incident.resolvedByEmail ? undefined : "Recovery threshold met." }] : []),
+  ];
+  // downloadIncidentPostmortem expects the flat shape
+  const timelineRows = timeline.map((t) => ({ at: t.at, label: t.label, detail: t.detail ?? "" }));
 
   const relatedContainers = containers.filter((c) => c.serverId === incident.serverId);
 
@@ -269,7 +295,7 @@ export default function IncidentDetailPage({ params }: { params: Promise<{ id: s
           )}
           <Button
             variant="secondary"
-            onClick={() => downloadIncidentPostmortem(incident, report, timeline, notifications)}
+            onClick={() => downloadIncidentPostmortem(incident, report, timelineRows, notifications)}
             title="Download formatted postmortem report as Markdown (.md)"
           >
             <IconFileText className="icon-svg" />
@@ -285,17 +311,7 @@ export default function IncidentDetailPage({ params }: { params: Promise<{ id: s
         <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
           <Card>
             <CardHeader><h2>Incident timeline</h2></CardHeader>
-            <CardContent style={{ display: "flex", flexDirection: "column", gap: 0 }}>
-              {timeline.map((event, i) => (
-                <div key={i} style={{ display: "grid", gridTemplateColumns: "90px 1fr", gap: 12, paddingBottom: 16, position: "relative" }}>
-                  <span className="mono" style={{ color: "var(--text-faint)", fontSize: 11 }}>{new Date(event.at).toLocaleTimeString()}</span>
-                  <div style={{ borderLeft: i === timeline.length - 1 ? "none" : "1px solid var(--border)", paddingLeft: 14, marginLeft: -1, paddingBottom: 4 }}>
-                    <div style={{ fontSize: 12.5, fontWeight: 700 }}>{event.label}</div>
-                    <div style={{ color: "var(--text-secondary)", fontSize: 11.5, marginTop: 2 }}>{event.detail}</div>
-                  </div>
-                </div>
-              ))}
-            </CardContent>
+            <CardContent><IncidentTimeline events={timeline} /></CardContent>
           </Card>
 
           <Card>
@@ -342,11 +358,17 @@ export default function IncidentDetailPage({ params }: { params: Promise<{ id: s
           </Card>
 
           <Card>
-            <CardHeader><h2>Failed checks</h2></CardHeader>
-            <CardContent>
+            <CardHeader><h2>Affected server and check</h2></CardHeader>
+            <CardContent style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+              {incident.serverId ? (
+                <Link href={`/servers/${incident.serverId}`} className="row-link" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <div><div style={{ fontSize: 12.5, fontWeight: 600 }}>{incident.serverName ?? "Server"}</div><div style={{ color: "var(--text-faint)", fontSize: 11 }}>Server{incident.hostname ? ` · ${incident.hostname}` : ""}</div></div>
+                  <span style={{ fontSize: 11.5 }}>Open server</span>
+                </Link>
+              ) : <div style={{ color: "var(--text-faint)", fontSize: 12 }}>Not tied to a specific server (worker-run check).</div>}
               <Link href={`/checks/${incident.checkId}`} className="row-link" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                 <div><div style={{ fontSize: 12.5, fontWeight: 600 }}>{incident.checkName}</div><div style={{ color: "var(--text-faint)", fontSize: 11 }}>{incident.checkType?.replaceAll("_", " ")}</div></div>
-                <StatusBadge status="critical" label="Failing" />
+                <StatusBadge status={incident.status === "resolved" ? "good" : "critical"} label={incident.status === "resolved" ? "Recovered" : "Failing"} withIcon />
               </Link>
             </CardContent>
           </Card>
@@ -438,6 +460,8 @@ export default function IncidentDetailPage({ params }: { params: Promise<{ id: s
           </DialogContent>
         </Dialog>
       )}
+
+      <ToastRegion toasts={toasts.toasts} onDismiss={toasts.dismiss} />
 
       <ConfirmDialog
         open={confirmDelete}

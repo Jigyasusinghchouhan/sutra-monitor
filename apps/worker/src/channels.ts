@@ -9,8 +9,9 @@ import { decryptSecret } from "./secrets.js";
 import { safeFetch } from "./safe-fetch.js";
 import { bodyText, emailHtml, emailSubject, emailText, eventLabel, incidentUrl, notificationFacts, notificationView, teamsAdaptiveCard, teamsGroupedCard, EVENT_COLOR, eventTone } from "./formatters.js";
 import type { Notification } from "./notifications.js";
+import { deliverWebPush } from "./web-push-delivery.js";
 
-export const CHANNEL_KINDS = ["slack", "teams_webhook", "pagerduty", "webhook", "google_chat", "email"] as const;
+export const CHANNEL_KINDS = ["slack", "teams_webhook", "pagerduty", "webhook", "google_chat", "email", "web_push"] as const;
 export type ChannelKind = (typeof CHANNEL_KINDS)[number];
 export const isChannelKind = (value: string): value is ChannelKind => (CHANNEL_KINDS as readonly string[]).includes(value);
 
@@ -127,7 +128,7 @@ export function testEmailContent(text: string): { subject: string; text: string;
   };
 }
 
-async function sendEmail(smtp: SmtpConfig | undefined, recipients: string[], mail: { subject: string; text: string; html: string }) {
+export async function sendEmail(smtp: SmtpConfig | undefined, recipients: string[], mail: { subject: string; text: string; html: string }) {
   if (!smtp || !smtp.host || !smtp.from) throw new Error(SMTP_NOT_CONFIGURED);
   if (recipients.length === 0) throw new Error("Email channel has no recipients");
   const hostCheck = validateTargetHost(smtp.host);
@@ -194,9 +195,10 @@ async function post(url: string, body: unknown, label: string, extraHeaders: Rec
   if (response.status < 200 || response.status >= 300) throw new Error(`${label} returned ${response.status}`);
 }
 
-export async function deliverToChannel(n: Notification, channel: ChannelRow, smtp?: SmtpConfig) {
+export async function deliverToChannel(n: Notification, channel: ChannelRow, smtp?: SmtpConfig, client?: Pick<PoolClient, "query">) {
   if (!channel.target) throw new Error(`${channel.name}: target is not configured`);
   switch (channel.kind) {
+    case "web_push": if (!client) throw new Error("web push needs a database client"); return deliverWebPush(client, n);
     case "google_chat": return post(channel.target, googleChatPayload(n), "Google Chat");
     case "email": return sendEmail(smtp, recipientsOf(channel.target), channelEmailContent(n));
     case "slack": return post(channel.target, slackPayload(n), "Slack");
@@ -221,10 +223,16 @@ export async function deliverGroupedToChannel(ns: Notification[], serverName: st
 export const isGroupableKind = (kind: string) => kind === "slack" || kind === "teams_webhook";
 
 /** Sends a test message and returns when it was accepted (used by the API's test route). */
-export async function sendChannelTest(channel: ChannelRow, sentBy: string, smtp?: SmtpConfig) {
+export async function sendChannelTest(channel: ChannelRow, sentBy: string, smtp?: SmtpConfig, client?: Pick<PoolClient, "query">) {
   const when = new Date().toISOString().replace("T", " ").slice(0, 19) + " UTC";
   const text = `Sutra test notification - sent by ${sentBy} at ${when}. If you can read this, the channel works.`;
   switch (channel.kind) {
+    case "web_push": {
+      if (!client) throw new Error("web push needs a database client");
+      const { deliverPushToAll } = await import("./web-push-delivery.js");
+      await deliverPushToAll(client, { title: "Sutra test notification", body: text, url: "/", tag: "sutra-test" });
+      return;
+    }
     case "google_chat": return post(channel.target, { text }, "Google Chat");
     case "email": return sendEmail(smtp, recipientsOf(channel.target), testEmailContent(text));
     case "slack": return post(channel.target, { text }, "Slack");

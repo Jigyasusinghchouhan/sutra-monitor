@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { Plug } from "lucide-react";
 import { api } from "@/lib/api-client";
 import { copyText, fmtTime } from "@/lib/ui-format";
@@ -30,12 +30,32 @@ type Enrollment = { token: string; expiresAt: string };
  * state, is shown once, and is never logged. Viewers see the instructions with a placeholder.
  * Renders nothing for servers that have reported.
  */
-export function AgentNotInstalled({ server }: { server: { id: string; name: string; agentStatus: string; lastHeartbeat: string | null; osFamily?: string | null } }) {
-  if (!agentNeverReported(server)) return null;
-  return <AgentInstallPanel serverId={server.id} serverName={server.name} osFamily={isOsFamily(server.osFamily) ? server.osFamily : null} />;
+export function AgentNotInstalled({ server, onReported }: { server: { id: string; name: string; agentStatus: string; lastHeartbeat: string | null; osFamily?: string | null }; onReported?: () => void }) {
+  // Latch: once shown, stay mounted so the success state can appear after the first heartbeat arrives.
+  const [shown, setShown] = useState(() => agentNeverReported(server));
+  useEffect(() => { if (agentNeverReported(server)) setShown(true); }, [server]);
+  if (!shown) return null;
+  return <AgentInstallPanel serverId={server.id} serverName={server.name} osFamily={isOsFamily(server.osFamily) ? server.osFamily : null} onReported={onReported} />;
 }
 
-function AgentInstallPanel({ serverId, serverName, osFamily }: { serverId: string; serverName: string; osFamily: OsFamily | null }) {
+function AgentInstallPanel({ serverId, serverName, osFamily, onReported }: { serverId: string; serverName: string; osFamily: OsFamily | null; onReported?: () => void }) {
+  const [heartbeatAt, setHeartbeatAt] = useState<string | null>(null);
+  const [pollError, setPollError] = useState<string | null>(null);
+  const [dismissed, setDismissed] = useState(false);
+  useEffect(() => {
+    if (heartbeatAt) return;
+    let alive = true;
+    const tick = async () => {
+      try {
+        const s = await api.server(serverId);
+        if (!alive) return;
+        setPollError(null);
+        if (s.lastHeartbeat) { setHeartbeatAt(s.lastHeartbeat); onReported?.(); }
+      } catch (e) { if (alive) setPollError(e instanceof Error ? e.message : "Could not check for the first heartbeat."); }
+    };
+    const t = window.setInterval(() => void tick(), 5000);
+    return () => { alive = false; window.clearInterval(t); };
+  }, [serverId, heartbeatAt, onReported]);
   const isAdmin = useIsAdmin();
   const origin = useOrigin();
   const guessed = useGuessedOs();
@@ -57,6 +77,18 @@ function AgentInstallPanel({ serverId, serverName, osFamily }: { serverId: strin
     try { const t = await api.createEnrollment(serverId); setEnrollment({ token: t.token, expiresAt: t.expiresAt }); }
     catch (e) { setFailure(e instanceof Error ? e.message : "Could not create an enrollment token."); }
     finally { setBusy(false); }
+  }
+
+  if (heartbeatAt) {
+    if (dismissed) return null;
+    return (
+      <section className="f13-agent" aria-label="Agent connected">
+        <div className="banner banner-good" role="status" style={{ marginBottom: 0 }}>
+          <strong>Agent connected.</strong> First heartbeat received at {fmtTime(heartbeatAt)}. {serverName} is now reporting.
+          <Button type="button" variant="ghost" size="sm" style={{ marginLeft: "auto" }} onClick={() => setDismissed(true)}>Dismiss</Button>
+        </div>
+      </section>
+    );
   }
 
   return (
@@ -108,6 +140,11 @@ function AgentInstallPanel({ serverId, serverName, osFamily }: { serverId: strin
           </div>
         ))}
         {instructions.notes.map((n) => <p key={n} className="f13-agent-hint">{n}</p>)}
+      </div>
+      <div className="banner banner-warning" role="status" aria-live="polite" style={{ marginBottom: 0 }}>
+        <span className="health-dot unknown" aria-hidden="true" />
+        <span><strong>Waiting for first heartbeat</strong> — checking every 5 seconds. This panel turns green the moment the agent reports.</span>
+        {pollError && <span role="alert" style={{ marginLeft: "auto" }}>Check failed: {pollError}</span>}
       </div>
     </section>
   );

@@ -19,7 +19,7 @@ export async function POST(_request: NextRequest, { params }: { params: Promise<
   let ok = true; let error: string | null = null;
   try {
     const channel: ChannelRow = { id: row.id, kind: row.kind, name: row.name, target: decryptSecret(row.target_ciphertext) ?? "", signingSecret: decryptSecret(row.signing_secret_ciphertext), enabled: row.enabled };
-    await sendChannelTest(channel, admin.email, row.kind === "email" ? await loadSmtpConfig(db) : undefined);
+    await sendChannelTest(channel, admin.email, row.kind === "email" ? await loadSmtpConfig(db) : undefined, db);
   } catch (e) { ok = false; error = e instanceof Error ? e.message : "Send failed."; }
   await logAudit({ actorId: admin.id, action: "notification_channel.test", targetType: "notification_channel", targetId: id, detail: { ok, error } });
   return NextResponse.json({ ok, error }, { status: ok ? 200 : 502 });

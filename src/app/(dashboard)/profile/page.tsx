@@ -10,6 +10,8 @@ import { Input } from "@/components/ui/input";
 import { CardHeader, CardContent } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { MfaCard } from "@/components/security/MfaCard";
+import { PushNotificationsCard } from "@/components/pwa/PushNotificationsCard";
+import { ApiTokensCard } from "@/components/security/ApiTokensCard";
 import { ThemeToggle } from "@/components/features/f12-theme/ThemeToggle";
 
 type Me = { id: string; email: string; role: string };
@@ -69,6 +71,8 @@ export default function ProfilePage() {
           </CardContent>
         </form>
         <MfaCard />
+        <PushNotificationsCard />
+        <ApiTokensCard />
         <MyAlerts />
       </div>
       <CriticalAlertSettings />

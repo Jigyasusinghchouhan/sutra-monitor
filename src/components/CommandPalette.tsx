@@ -141,7 +141,7 @@ export function CommandPalette() {
           />
           <Kbd>ESC</Kbd>
         </div>
-        <div className="cmdk-results">
+        <div className="cmdk-results" role="listbox" aria-label="Results">
           {results.length === 0 && <div className="cmdk-empty">No matches for &ldquo;{query}&rdquo;</div>}
           {groups.map((group) => (
             <div key={group}>
@@ -149,7 +149,7 @@ export function CommandPalette() {
               {results.filter((r) => r.group === group).map((r) => {
                 const globalIndex = results.indexOf(r);
                 return (
-                  <div key={(r.href ?? r.actionId ?? "") + r.label} className={`cmdk-item ${globalIndex === activeIndex ? "active" : ""}`} onMouseEnter={() => setActiveIndex(globalIndex)} onClick={() => go(r)}>
+                  <div key={(r.href ?? r.actionId ?? "") + r.label} role="option" aria-selected={globalIndex === activeIndex} ref={globalIndex === activeIndex ? (el) => el?.scrollIntoView({ block: "nearest" }) : undefined} className={`cmdk-item ${globalIndex === activeIndex ? "active" : ""}`} onMouseEnter={() => setActiveIndex(globalIndex)} onClick={() => go(r)}>
                     <r.Icon className="icon-svg" />
                     <span>{r.label}</span>
                     {r.sub && <span className="path">{r.sub}</span>}
@@ -158,6 +158,11 @@ export function CommandPalette() {
               })}
             </div>
           ))}
+        </div>
+        <div className="cmdk-foot" aria-hidden="true">
+          <span><Kbd>↑</Kbd><Kbd>↓</Kbd> navigate</span>
+          <span><Kbd>↵</Kbd> open</span>
+          <span><Kbd>Esc</Kbd> close</span>
         </div>
       </DialogContent>
     </Dialog>

@@ -1,0 +1,74 @@
+{{- if .Values.backup.enabled }}
+# Daily pg_dump -Fc to a PVC, verified with pg_restore --list, rotated to backup.keep files.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "sutra.name" . }}-backup
+  labels: {{- include "sutra.labels" . | nindent 4 }}
+  annotations:
+    "helm.sh/resource-policy": keep      # never delete backups on `helm uninstall`
+spec:
+  accessModes: [ReadWriteOnce]
+  {{- if .Values.backup.storageClassName }}
+  storageClassName: {{ .Values.backup.storageClassName | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.backup.storage }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ include "sutra.name" . }}-backup
+  labels: {{- include "sutra.labels" . | nindent 4 }}
+spec:
+  schedule: {{ .Values.backup.schedule | quote }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 3600
+      template:
+        metadata:
+          labels: {{- include "sutra.selector" (dict "root" $ "component" "backup") | nindent 12 }}
+        spec:
+          restartPolicy: OnFailure
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 70
+            runAsGroup: 70
+            fsGroup: 70
+            seccompProfile: { type: RuntimeDefault }
+          containers:
+            - name: backup
+              image: {{ .Values.backup.image | quote }}
+              command:
+                - sh
+                - -ec
+                - |
+                  stamp=$(date -u +%Y%m%dT%H%M%SZ)
+                  out=/backup/monitor-$stamp.dump
+                  pg_dump -Fc --dbname "$DATABASE_URL" -f "$out.partial"
+                  pg_restore --list "$out.partial" >/dev/null
+                  mv "$out.partial" "$out"
+                  ls -1t /backup/monitor-*.dump | tail -n +$(( {{ .Values.backup.keep | int }} + 1 )) | xargs -r rm -f
+                  echo "backup ok: $out $(wc -c < "$out") bytes"
+              env:
+                - name: DATABASE_URL
+                  valueFrom:
+                    secretKeyRef: { name: {{ include "sutra.secretName" . }}, key: DATABASE_URL }
+              resources: {{- toYaml .Values.backup.resources | nindent 16 }}
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: { drop: [ALL] }
+              volumeMounts:
+                - { name: backup, mountPath: /backup }
+                - { name: tmp, mountPath: /tmp }
+          volumes:
+            - name: backup
+              persistentVolumeClaim: { claimName: {{ include "sutra.name" . }}-backup }
+            - { name: tmp, emptyDir: {} }
+{{- end }}

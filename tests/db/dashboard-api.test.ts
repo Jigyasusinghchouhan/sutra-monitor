@@ -234,7 +234,7 @@ describe.skipIf(!hasDb)("dashboard API (real Postgres)", () => {
       const { id } = await setup();
       const { GET } = await import("../../src/app/api/servers/[id]/configuration/route");
       const d = (await json(await GET(req("/x"), ctx(id)))).data;
-      expect(d.server).toEqual({ id, name: "cfg", hostLabel: "cfg.internal", environment: "aws", awsInstanceId: null, awsRegion: null });
+      expect(d.server).toEqual({ id, name: "cfg", hostLabel: "cfg.internal", environment: "aws", awsInstanceId: null, awsRegion: null, osFamily: null });
       expect(d.monitoring).toEqual({ services: true, docker: true, processes: true, databases: true });
       expect(d.checkIntervalSec).toBe(20);
       expect(d.components.find((c: any) => c.name === "postgres")).toMatchObject({ kind: "container", category: "database", monitored: true, status: "running" });

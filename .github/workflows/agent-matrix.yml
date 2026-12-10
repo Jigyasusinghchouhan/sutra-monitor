@@ -84,4 +84,6 @@ jobs:
           AGENT_SMOKE_IMAGE: monitor-agent:smoke
           # QEMU-emulated arm64 is slow to start node; give it room.
           AGENT_SMOKE_TIMEOUT_MS: "240000"
+          # Under QEMU the kernel reports 0 RSS for the emulated process; real hardware must report > 0.
+          AGENT_SMOKE_EMULATED: ${{ matrix.platform != 'linux/amd64' && '1' || '0' }}
         run: node scripts/agent-smoke.mjs

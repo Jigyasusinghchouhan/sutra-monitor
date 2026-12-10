@@ -10,7 +10,7 @@ const insecureTlsAgent = new Agent({ connect: { lookup, rejectUnauthorized: fals
 export type SafeFetchOptions = {
   method?: string;
   headers?: Record<string, string>;
-  body?: string;
+  body?: string | Uint8Array;
   followRedirects: boolean;
   maxRedirects?: number;
   ignoreTlsErrors?: boolean;
@@ -20,7 +20,7 @@ export type SafeFetchOptions = {
   maxBodyBytes?: number;
 };
 
-export type SafeFetchResult = { status: number; finalUrl: string; redirects: number; bodyText: string; bodyTruncated: boolean };
+export type SafeFetchResult = { status: number; finalUrl: string; redirects: number; bodyText: string; bodyTruncated: boolean; /** Lower-cased response header names. */ headers: Record<string, string> };
 
 export class TargetBlockedError extends Error {}
 
@@ -84,6 +84,6 @@ export async function safeFetch(rawUrl: string, options: SafeFetchOptions): Prom
     } else {
       await response.body?.cancel().catch(() => undefined);
     }
-    return { status: response.status, finalUrl: check.url.toString(), redirects: hop, bodyText, bodyTruncated };
+    return { status: response.status, finalUrl: check.url.toString(), redirects: hop, bodyText, bodyTruncated, headers: Object.fromEntries(response.headers.entries()) };
   }
 }

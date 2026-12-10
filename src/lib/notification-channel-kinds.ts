@@ -1,9 +1,9 @@
 // Client-safe constants for the extra notification channels. Kept free of server imports (net-guard uses node:dns)
 // so "use client" components can import them without pulling server code into the browser bundle.
-export const CHANNEL_KINDS = ["slack", "teams_webhook", "pagerduty", "webhook", "google_chat", "email"] as const;
+export const CHANNEL_KINDS = ["slack", "teams_webhook", "pagerduty", "webhook", "google_chat", "email", "web_push"] as const;
 export type ChannelKind = (typeof CHANNEL_KINDS)[number];
 export const CHANNEL_LABEL: Record<ChannelKind, string> = {
-  slack: "Slack", teams_webhook: "Microsoft Teams", pagerduty: "PagerDuty", webhook: "Signed webhook", google_chat: "💬 Google Chat", email: "✉️ Email",
+  slack: "Slack", teams_webhook: "Microsoft Teams", pagerduty: "PagerDuty", webhook: "Signed webhook", google_chat: "💬 Google Chat", email: "✉️ Email", web_push: "Web Push (mobile / browser)",
 };
 export const MAX_EMAIL_RECIPIENTS = 20;
 

@@ -14,21 +14,21 @@ export default async function LoginPage() {
   if (admin) redirect("/");
 
   return (
-    <div className="flex min-h-screen flex-col bg-white">
+    <div className="flex min-h-screen flex-col bg-[var(--surface-1)]">
       <div className="grid flex-1 lg:grid-cols-2">
         <main className="flex flex-col px-6 py-8 sm:px-12">
           <div className="mx-auto my-auto w-full max-w-md py-6">
             <div className="mb-8 flex flex-col items-center gap-3 text-center lg:hidden">
               <img src="/favicon.svg" alt="" width={48} height={48} className="h-12 w-12" />
               <div>
-                <p className="text-2xl font-semibold text-accent-600">{SITE_NAME}</p>
-                <p className="text-sm text-ink-600">{SITE_CATEGORY}</p>
+                <p className="text-2xl font-semibold text-[var(--accent)]">{SITE_NAME}</p>
+                <p className="text-sm text-[var(--text-secondary)]">{SITE_CATEGORY}</p>
               </div>
             </div>
-            <div className="rounded-xl border border-line bg-white p-6 shadow-sm sm:p-8 lg:border-0 lg:p-0 lg:shadow-none">
+            <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-1)] p-6 shadow-sm sm:p-8 lg:border-0 lg:p-0 lg:shadow-none">
               <LoginForm />
             </div>
-            <p className="mt-6 text-center text-xs text-ink-500">
+            <p className="mt-6 text-center text-xs text-[var(--text-secondary)]">
               Accounts are created by an administrator.
             </p>
           </div>

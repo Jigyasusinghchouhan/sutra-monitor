@@ -1,0 +1,16 @@
+# Automatic HTTPS (Let's Encrypt). SUTRA_DOMAIN must resolve to this host with ports 80/443 open.
+{$SUTRA_DOMAIN} {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		-Server
+	}
+	reverse_proxy web:3000 {
+		health_uri /api/health
+		health_interval 15s
+	}
+	log {
+		output stdout
+		format json
+	}
+}
