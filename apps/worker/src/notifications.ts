@@ -4,6 +4,7 @@ import { decryptSecret } from "./secrets.js";
 import { safeFetch } from "./safe-fetch.js";
 import { validateResolvedTarget, validateTargetHost } from "./net-guard.js";
 import { isWithinWorkingHours, type NotificationSchedule } from "./notification-schedule.js";
+import { queueOnCallNotifications } from "./on-call.js";
 import { deliverGroupedToChannel, deliverToChannel, isChannelKind, isGroupableKind, loadChannels, queueChannelNotifications, type ChannelKind, type ChannelRow } from "./channels.js";
 import { emailHtml, emailSubject, emailText, notificationSubject, powerAutomatePayload, teamsAdaptiveCard, teamsGroupedCard } from "./formatters.js";
 export { emailHtml, notificationFacts, notificationView, type NotificationView } from "./formatters.js";
@@ -72,12 +73,12 @@ async function postJson(url: string, payload: unknown, label: string) {
   if (response.status < 200 || response.status >= 300) throw new Error(`${label} returned ${response.status}`);
 }
 
-async function deliver(notification: Notification, settings: Settings, channels?: Map<string, ChannelRow>) {
+async function deliver(notification: Notification, settings: Settings, channels?: Map<string, ChannelRow>, client?: PoolClient) {
   const subject = notificationSubject(notification);
   if (isChannelKind(notification.channel)) {
     const channel = notification.channelId ? channels?.get(notification.channelId) : undefined;
     if (!channel) throw new Error("notification channel no longer exists");
-    await deliverToChannel(notification, channel, { host: settings.smtpHost, port: settings.smtpPort, secure: settings.smtpSecure, user: settings.smtpUser, password: settings.smtpPassword, from: settings.smtpFrom });
+    await deliverToChannel(notification, channel, { host: settings.smtpHost, port: settings.smtpPort, secure: settings.smtpSecure, user: settings.smtpUser, password: settings.smtpPassword, from: settings.smtpFrom }, client);
   } else if (notification.channel === "teams") {
     const url = notification.eventType === "escalation" ? settings.escalationTeamsWebhook : settings.teamsWebhook;
     if (!url) throw new Error("Teams webhook is not configured");
@@ -179,7 +180,7 @@ async function claimDue(client: PoolClient, groupWindowSeconds = 0): Promise<Not
   const claimed = await client.query(
     `WITH due AS (
        SELECT id FROM notifications
-       WHERE channel IN ('teams', 'smtp', 'power_automate', 'slack', 'teams_webhook', 'pagerduty', 'webhook', 'google_chat', 'email')
+       WHERE channel IN ('teams', 'smtp', 'power_automate', 'slack', 'teams_webhook', 'pagerduty', 'webhook', 'google_chat', 'email', 'web_push')
          AND ((status IN ('pending', 'retrying') AND next_attempt_at <= now()) OR (status = 'sending' AND lease_until < now()))
          -- F04: failure/reminder/automatic-escalation rows of a SNOOZED check are not claimed. They stay in their current
          -- state (no attempt counted, nothing marked skipped) and go out on the first pass after snoozed_until, if the
@@ -259,6 +260,8 @@ export async function processNotifications(client: PoolClient, now: Date = new D
   const settings = await loadSettings(client);
   try { await queueChannelNotifications(client); }
   catch (error) { console.error(JSON.stringify({ event: "channel_queueing_failed", error: error instanceof Error ? error.message : String(error) })); }
+  try { await queueOnCallNotifications(client, now); }
+  catch (error) { console.error(JSON.stringify({ event: "on_call_queueing_failed", error: error instanceof Error ? error.message : String(error) })); }
   const rows = await claimDue(client, settings.groupWindowSeconds ?? 0);
   const channels = await loadChannels(client, [...new Set(rows.map((r) => r.channelId).filter((c): c is string => Boolean(c)))]);
   const maintenance = rows.length > 0 ? await loadActiveMaintenance(client) : [];
@@ -322,7 +325,7 @@ export async function processNotifications(client: PoolClient, now: Date = new D
   }
   for (const notification of individual) {
     tasks.push({ ids: [notification.id], run: async () => {
-      try { await deliver(notification, settings, channels); await markSent(client, [notification]); }
+      try { await deliver(notification, settings, channels, client); await markSent(client, [notification]); }
       catch (error) { await markFailed(client, [notification], error, settings); }
     } });
   }

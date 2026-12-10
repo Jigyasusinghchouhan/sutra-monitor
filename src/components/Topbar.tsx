@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { IconBell, IconMenu, IconSearch } from "./icons";
 import { api, sharedJson } from "@/lib/api-client";
 import { Button } from "@/components/ui/button";
@@ -23,10 +23,17 @@ function segmentLabel(segment: string) {
   return segment.charAt(0).toUpperCase() + segment.slice(1);
 }
 
+const noopSubscribe = () => () => undefined;
+function useIsMac() {
+  return useSyncExternalStore(noopSubscribe, () => /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent), () => false);
+}
+
 type ConnectionState = "connected" | "degraded" | "disconnected";
 
 export function Topbar() {
   const pathname = usePathname();
+  const isMac = useIsMac();
+  const searchHint = isMac ? "\u2318K" : "Ctrl K";
   const segments = pathname.split("/").filter(Boolean);
   const [connection, setConnection] = useState<ConnectionState>("connected");
   const [pipeline, setPipeline] = useState<{ overall: "ok" | "degraded" | "stopped"; reasons: string[]; environment?: string } | null>(null);
@@ -80,14 +87,14 @@ export function Topbar() {
           <span className="env-chip"><span className="dot" />{pipeline?.environment ?? "…"}</span>
         </nav>
 
-        <Button variant="unstyled" className="global-search" onClick={() => { window.dispatchEvent(new CustomEvent("sutra:open-search")); window.dispatchEvent(new CustomEvent("Sutra:open-search")); }} aria-label="Open search (Ctrl K)">
+        <Button variant="unstyled" className="global-search" onClick={() => { window.dispatchEvent(new CustomEvent("sutra:open-search")); window.dispatchEvent(new CustomEvent("Sutra:open-search")); }} aria-label={`Open search (${searchHint})`} aria-keyshortcuts="Control+K Meta+K">
           <IconSearch className="icon-svg" />
           <span style={{ color: "var(--text-faint)", fontSize: 13 }}>Search servers, incidents, pages…</span>
-          <Kbd>CTRL K</Kbd>
+          <Kbd className="kbd-hint">{searchHint}</Kbd>
         </Button>
 
         <div className="topbar-right">
-          <Button variant="icon" className="mobile-search-btn" onClick={() => { window.dispatchEvent(new CustomEvent("sutra:open-search")); window.dispatchEvent(new CustomEvent("Sutra:open-search")); }} aria-label="Open search (Ctrl K)">
+          <Button variant="icon" className="mobile-search-btn" onClick={() => { window.dispatchEvent(new CustomEvent("sutra:open-search")); window.dispatchEvent(new CustomEvent("Sutra:open-search")); }} aria-label={`Open search (${searchHint})`}>
             <IconSearch />
           </Button>
           <span className="live-pill" title={connection === "degraded" ? "Database is up but the worker hasn't reported a recent cycle." : connection === "disconnected" ? "Database is unreachable." : "Database and worker are healthy."}>

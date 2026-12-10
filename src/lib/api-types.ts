@@ -170,3 +170,17 @@ export type HostDto = {
   bootTime: string | null;
   uptimeSec: number | null;
 };
+
+/** Ticket created in Jira / GitHub / Linear / ServiceNow for an incident. GET /api/incidents/[id] returns `externalTickets: ExternalTicketDto[]`. */
+export type ExternalTicketDto = {
+  id: string; kind: "jira" | "github" | "linear" | "servicenow"; integration: string; key: string | null; url: string | null;
+  status: "pending" | "open" | "closed" | "failed"; error: string | null;
+};
+
+/** GET /api/servers/{id}/interfaces → latest per-interface state and bits/sec from the device's 'snmp_interfaces' checks, plus a bucketed series over `hours`.
+ * `inBps`/`outBps` are null when a rate cannot be computed honestly (first sample, counter reset, ambiguous 32-bit wrap). */
+export type InterfaceDto = {
+  checkId: string; ifIndex: number; name: string; alias: string | null; operStatus: number; operStatusLabel: string; speedBps: number | null;
+  inBps: number | null; outBps: number | null; counterBits: 32 | 64; sampledAt: string; series: Array<{ t: string; inBps: number | null; outBps: number | null }>;
+};
+export type InterfacesDto = { hours: number; checks: Array<{ id: string; name: string; enabled: boolean; intervalSec: number }>; interfaces: InterfaceDto[] };

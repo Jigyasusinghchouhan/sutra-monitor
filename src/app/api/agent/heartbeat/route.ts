@@ -7,6 +7,8 @@ import { categoryEnabled, normalizeMonitoring } from "@/lib/component-status";
 import { recordStatusEvent } from "@/lib/status-events";
 import { parseHostInventory } from "@/lib/host-inventory";
 import { syncHostInventory } from "@/lib/host-inventory-store";
+import { parseAgentMetrics } from "@/lib/custom-metrics";
+import { storePoints } from "@/lib/custom-metrics-store";
 import { CONTAINER_NAME_RE, PM2_NAME_RE, PM2_OWNER_RE, UNIT_NAME_RE } from "@/lib/check-validation";
 
 export const runtime = "nodejs";
@@ -266,6 +268,19 @@ export async function POST(request: NextRequest) {
     // Host inventory (agent 0.7.0+: Windows services / launchd jobs, top processes, tasks, volumes, ports, network, boot time).
     // Absent for older agents; a section whose collector failed is simply not pruned.
     if (body?.hostInventory !== undefined) await syncHostInventory(tx, serverId, parseHostInventory(body.hostInventory));
+    // Custom metrics (StatsD listener in the agent): optional, backward compatible. Invalid entries are dropped, never fatal.
+    if (body?.metrics !== undefined) {
+      const { points, dropped } = parseAgentMetrics(body.metrics);
+      if (dropped > 0) console.warn(JSON.stringify({ event: "agent_metrics_dropped", serverId, dropped }));
+      try {
+        await tx.query("SAVEPOINT agent_metrics");
+        await storePoints(tx, `server:${serverId}`, serverId, points);
+        await tx.query("RELEASE SAVEPOINT agent_metrics");
+      } catch (metricsError) {
+        await tx.query("ROLLBACK TO SAVEPOINT agent_metrics");
+        console.error(JSON.stringify({ event: "agent_metrics_rejected", serverId, error: (metricsError as Error).message }));
+      }
+    }
     await tx.query("COMMIT");
     // A failing collector means that class of checks is NOT being evaluated for this server: say so loudly (a crashed
     // Docker daemon would otherwise raise no incident at all, because the agent has nothing to report).

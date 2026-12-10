@@ -1,0 +1,93 @@
+# Sutra Monitor Helm chart values. Every secret below can instead come from `existingSecret`.
+image:
+  repository: sutra-monitor-web        # build from the root Dockerfile and push to your registry
+  migratorRepository: sutra-monitor-migrator   # docker build --target migrator
+  tag: ""                              # defaults to .Chart.AppVersion; pin an immutable tag/digest in production
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+config:
+  appUrl: "https://monitor.example.com"   # NEXT_PUBLIC_APP_URL (also baked into links/emails)
+  envName: production
+  extraEnv: {}                            # plain (non-secret) env vars, e.g. MONITOR_AWS_REGIONS: "eu-west-1"
+
+# Secrets. Either point to a pre-created Secret containing the keys listed, or let the chart create one.
+#   keys: MONITOR_ENCRYPTION_KEY (64 hex), DATABASE_URL (only when not using the bundled DB), optional extra keys
+existingSecret: ""
+secrets:
+  # If empty a random key is generated ONCE and kept across upgrades (via lookup). ESCROW IT OFF-CLUSTER:
+  # losing it makes encrypted channel credentials unrecoverable. See docs/BACKUP_RESTORE.md.
+  encryptionKey: ""
+  extra: {}                               # extra secret env vars, e.g. CONTACT_SMTP_URL
+
+database:
+  bundled:
+    enabled: true                         # dependency-free single-instance StatefulSet. For HA/production prefer external.
+    image: postgres:16-alpine
+    name: sutra_monitor
+    user: sutra
+    password: ""                          # empty = generated once and kept
+    storage: 20Gi
+    storageClassName: ""
+    resources:
+      requests: { cpu: 250m, memory: 512Mi }
+      limits: { memory: 2Gi }
+  external:
+    url: ""                               # postgres://user:pass@host:5432/db?sslmode=require (used when bundled.enabled=false)
+    # Managed Postgres with a private CA: set DB_ALLOW_UNVERIFIED_TLS via config.extraEnv only knowingly.
+
+web:
+  replicas: 2
+  port: 3000
+  dbMaxConnections: 10                    # per pod; total = replicas * this (+ worker). Keep under max_connections.
+  resources:
+    requests: { cpu: 250m, memory: 384Mi }
+    limits: { memory: 768Mi }
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 6
+    targetCPUUtilizationPercentage: 70
+  pdb:
+    enabled: true
+    minAvailable: 1
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+worker:
+  # MUST stay 1. The worker takes a Postgres advisory lock; a second copy exits. See docs/HA.md.
+  dbMaxConnections: 8
+  intervalMs: 5000
+  resources:
+    requests: { cpu: 250m, memory: 256Mi }
+    limits: { memory: 512Mi }
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+migration:
+  enabled: true                           # Helm hook Job (post-install, pre-upgrade)
+  backoffLimit: 6
+
+ingress:
+  enabled: true
+  className: ""                           # e.g. nginx
+  annotations: {}                         # e.g. cert-manager.io/cluster-issuer: letsencrypt
+  host: monitor.example.com
+  tls:
+    enabled: true
+    secretName: sutra-tls                 # created by cert-manager or you
+    
+networkPolicy:
+  enabled: true
+  ingressControllerNamespaceLabels:       # namespaces allowed to reach web
+    kubernetes.io/metadata.name: ingress-nginx
+  restrictEgress: false                   # monitoring needs arbitrary outbound access; leave false unless you know your targets
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  fsGroup: 10001
+  seccompProfile: { type: RuntimeDefault }

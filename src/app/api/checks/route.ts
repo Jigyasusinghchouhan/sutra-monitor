@@ -4,12 +4,16 @@ import { authorize, roleHas } from "@/lib/authz";
 import { logAudit } from "@/lib/audit";
 import { encryptSecret } from "@/lib/secrets";
 import { validateCheckConfig } from "@/lib/check-validation";
+import { scrubApiFlowConfig } from "@/lib/api-flow-config";
 import { parseReliability, RELIABILITY_DEFAULTS } from "@/lib/check-reliability";
 import { createSecret, hashSecret } from "@/lib/agent-crypto";
+import { scrubSnmpSecrets, sealSnmpSecrets } from "@/lib/snmp-secrets";
 
 /** config.authPasswordCiphertext never leaves this route — the client only ever sees whether
  * basic auth is configured, same pattern as every other encrypted secret in this app. */
 function scrubConfig(config: Record<string, unknown> | null): Record<string, unknown> | null {
+  config = scrubSnmpSecrets(config); // snmp_interfaces: community / privacy-password ciphertexts
+  if (config && typeof config === "object" && Array.isArray((config as Record<string, unknown>).steps)) return scrubApiFlowConfig(config);
   if (!config || typeof config !== "object" || !("authPasswordCiphertext" in config)) return config;
   const { authPasswordCiphertext: _authPasswordCiphertext, ...rest } = config;
   return { ...rest, authConfigured: true };
@@ -17,8 +21,8 @@ function scrubConfig(config: Record<string, unknown> | null): Record<string, unk
 
 export const runtime = "nodejs";
 
-const checkTypes = new Set(["website", "ssl", "domain", "dns", "tcp", "heartbeat", "systemd_service", "systemd_timer", "docker_container", "windows_service", "launchd_job"]);
-const workerRunTypes = new Set(["website", "ssl", "domain", "dns", "tcp", "heartbeat"]);
+const checkTypes = new Set(["website", "ssl", "domain", "dns", "tcp", "heartbeat", "systemd_service", "systemd_timer", "docker_container", "windows_service", "launchd_job", "api_flow", "snmp_interfaces"]);
+const workerRunTypes = new Set(["website", "ssl", "domain", "dns", "tcp", "heartbeat", "api_flow"]);
 
 export async function GET() {
   const authz = await authorize("monitoring:read"); if ("error" in authz) return authz.error;
@@ -47,7 +51,7 @@ export async function GET() {
   const checks = result.rows.map((row) => {
     const config = scrubConfig(row.config);
     if (isAdmin || !config) return { ...row, config };
-    const { headers: _h, body: _b, authUsername: _u, ...safe } = config as Record<string, unknown>;
+    const { headers: _h, body: _b, authUsername: _u, username: _snmpUser, ...safe } = config as Record<string, unknown>;
     return { ...row, config: safe };
   });
   return NextResponse.json({ checks });
@@ -86,6 +90,7 @@ export async function POST(request: NextRequest) {
     if (finalConfig.authPassword) finalConfig.authPasswordCiphertext = encryptSecret(finalConfig.authPassword);
     delete finalConfig.authPassword;
   }
+  sealSnmpSecrets(checkType, finalConfig); // SNMP community / v3 privacy password
 
   // Heartbeat checks get a one-time secret URL token; only its SHA-256 is stored, so it is shown exactly once.
   const heartbeatToken = checkType === "heartbeat" ? createSecret() : null;

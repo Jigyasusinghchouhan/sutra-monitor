@@ -3,6 +3,7 @@
 
 export const SITE_URL = (process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000").replace(/\/+$/, "");
 export const SITE_NAME = "Sutra";
+export const REPO_URL = "https://github.com/Jigyasusinghchouhan/sutra-monitor";
 export const SITE_CATEGORY = "Open-Source Infrastructure Monitoring";
 export const SITE_HEADLINE = "Every node, connected.";
 export const SITE_TAGLINE = "One dashboard. All your servers. Complete infrastructure visibility.";
@@ -37,7 +38,7 @@ export function productLinks(): ProductLink[] {
 /** Optional, operator-configured public contact points. Undefined means "not configured". */
 export function siteConfig() {
   return {
-    repoUrl: envUrl("SITE_REPO_URL"),
+    repoUrl: envUrl("SITE_REPO_URL") ?? REPO_URL,
     licenseUrl: envUrl("SITE_LICENSE_URL"),
     contributingUrl: envUrl("SITE_CONTRIBUTING_URL"),
     issuesUrl: envUrl("SITE_ISSUES_URL"),

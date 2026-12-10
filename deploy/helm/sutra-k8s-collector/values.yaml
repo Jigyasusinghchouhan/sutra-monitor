@@ -1,0 +1,22 @@
+# Sutra Monitor connection. The token is created in the Sutra UI (Kubernetes -> Add a cluster) and shown once.
+sutra:
+  url: ""            # e.g. https://monitor.example.com
+  token: ""          # stored in a Secret created by this chart ...
+  existingSecret: "" # ... or the name of a Secret you manage, with key "token"
+  caConfigMap: ""    # optional ConfigMap with key ca.crt, for a private CA in front of Sutra
+  interval: 30s      # snapshot interval (min 10s)
+
+image:
+  repository: jigyasusinghchouhan/sutra-k8s-collector
+  tag: ""            # defaults to the chart appVersion
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+resources:
+  requests: { cpu: 25m, memory: 64Mi }
+  limits: { memory: 256Mi }
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
+podAnnotations: {}

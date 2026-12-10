@@ -9,7 +9,7 @@ const EMAIL_RE = /^[^\s@<>"',;()]+@[^\s@<>"',;()]+\.[^\s@<>"',;()]+$/;
 type Fields = { name: string; email: string; subject: string; message: string };
 type Status = { kind: "idle" } | { kind: "sending" } | { kind: "sent" } | { kind: "error"; text: string };
 
-const input = "mt-1 block w-full rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent-600 aria-[invalid=true]:border-red-500";
+const input = "mt-1 block w-full rounded-lg border border-[var(--border-strong)] bg-[var(--surface-1)] px-3 py-2 text-sm text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--accent)] aria-[invalid=true]:border-red-500";
 
 function validate(f: Fields): Partial<Record<keyof Fields, string>> {
   const e: Partial<Record<keyof Fields, string>> = {};
@@ -51,11 +51,11 @@ export function ContactForm() {
 
   const field = (k: keyof Fields, label: string, props: { type?: string; autoComplete?: string }, multiline = false) => (
     <div>
-      <label htmlFor={`c-${k}`} className="block text-sm font-medium text-ink">{label}</label>
+      <label htmlFor={`c-${k}`} className="block text-sm font-medium text-[var(--text-primary)]">{label}</label>
       {multiline
         ? <textarea id={`c-${k}`} name={k} rows={7} maxLength={MAX.message} required value={f[k]} onChange={set(k)} aria-invalid={!!errors[k]} aria-describedby={errors[k] ? `c-${k}-err` : undefined} className={input} />
         : <input id={`c-${k}`} name={k} maxLength={MAX[k as "name"]} required value={f[k]} onChange={set(k)} aria-invalid={!!errors[k]} aria-describedby={errors[k] ? `c-${k}-err` : undefined} className={input} {...props} />}
-      {errors[k] && <p id={`c-${k}-err`} className="mt-1 text-xs text-red-700">{errors[k]}</p>}
+      {errors[k] && <p id={`c-${k}-err`} className="mt-1 text-xs text-[var(--critical-text)]">{errors[k]}</p>}
     </div>
   );
 
@@ -69,12 +69,12 @@ export function ContactForm() {
       <div aria-hidden="true" className="absolute -left-[9999px] h-0 w-0 overflow-hidden">
         <label>Leave this field empty<input tabIndex={-1} autoComplete="off" name="website" value={trap} onChange={(e) => setTrap(e.target.value)} /></label>
       </div>
-      <button type="submit" disabled={status.kind === "sending"} className="rounded-lg bg-accent-600 px-4 py-2 text-sm font-medium text-white hover:bg-accent-700 disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-600">
+      <button type="submit" disabled={status.kind === "sending"} className="rounded-lg bg-[var(--accent)] px-4 py-2 text-sm font-medium text-[var(--text-on-accent)] hover:bg-[var(--accent-hover)] disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]">
         {status.kind === "sending" ? "Sending..." : "Send message"}
       </button>
       <div aria-live="polite" role="status" className="min-h-5 text-sm">
-        {status.kind === "sent" && <p className="rounded-lg border border-green-300 bg-green-50 px-3 py-2 text-green-900">Your message was sent. Thank you.</p>}
-        {status.kind === "error" && <p className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-red-900">{status.text}</p>}
+        {status.kind === "sent" && <p className="rounded-lg border border-[var(--good-border)] bg-[var(--good-wash)] px-3 py-2 text-[var(--text-primary)]">Your message was sent. Thank you.</p>}
+        {status.kind === "error" && <p className="rounded-lg border border-[var(--critical-border)] bg-[var(--critical-wash)] px-3 py-2 text-[var(--text-primary)]">{status.text}</p>}
       </div>
     </form>
   );

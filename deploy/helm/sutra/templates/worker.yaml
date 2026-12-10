@@ -1,0 +1,56 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "sutra.name" . }}-worker
+  labels: {{- include "sutra.labels" . | nindent 4 }}
+spec:
+  replicas: 1            # hard-coded on purpose: see docs/HA.md (advisory-lock singleton)
+  strategy:
+    type: Recreate       # never overlap old and new worker; the newcomer would exit on the lock
+  selector:
+    matchLabels: {{- include "sutra.selector" (dict "root" $ "component" "worker") | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "sutra.selector" (dict "root" $ "component" "worker") | nindent 8 }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{ toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext: {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: worker
+          image: {{ include "sutra.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["node", "apps/worker/dist/index.js"]
+          env:
+            {{- include "sutra.env" . | nindent 12 }}
+            - { name: DB_MAX_CONNECTION, value: {{ .Values.worker.dbMaxConnections | quote }} }
+            - { name: MONITOR_WORKER_INTERVAL_MS, value: {{ .Values.worker.intervalMs | quote }} }
+          envFrom: {{- include "sutra.envFrom" . | nindent 12 }}
+          # The worker touches /tmp/worker-alive only while evaluation cycles complete.
+          livenessProbe:
+            exec:
+              command: ["node", "-e", "const s=require('fs').statSync('/tmp/worker-alive'); if (Date.now()-s.mtimeMs>90000) process.exit(1)"]
+            initialDelaySeconds: 60
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+          resources: {{- toYaml .Values.worker.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - { name: tmp, emptyDir: {} }
+      {{- with .Values.worker.nodeSelector }}
+      nodeSelector: {{ toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.worker.tolerations }}
+      tolerations: {{ toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.worker.affinity }}
+      affinity: {{ toYaml . | nindent 8 }}
+      {{- end }}

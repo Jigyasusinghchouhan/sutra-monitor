@@ -6,7 +6,7 @@ import type { NextRequest } from "next/server";
  * come from this app's own origin: browsers always attach an honest Origin (or Sec-Fetch-Site) header
  * to cross-site requests and scripts cannot forge it. SameSite=Lax is the second line of defence.
  *
- * Exempt: /api/agent/* (bearer-token machine API, no cookies involved, so there is nothing to forge)
+ * Exempt: /api/agent/* and /api/probe/* (bearer-token machine API, no cookies involved, so there is nothing to forge)
  * and /api/status (public, read-only).
  */
 const UNSAFE = new Set(["POST", "PUT", "PATCH", "DELETE"]);
@@ -23,7 +23,7 @@ function allowedHosts(request: NextRequest): Set<string> {
 export function proxy(request: NextRequest) {
   if (!UNSAFE.has(request.method)) return NextResponse.next();
   const path = request.nextUrl.pathname;
-  if (path.startsWith("/api/agent/")) return NextResponse.next();
+  if (path.startsWith("/api/agent/") || path.startsWith("/api/probe/") || path.startsWith("/api/inbound/")) return NextResponse.next(); // inbound/* = token-in-URL webhooks, no cookies
 
   const fetchSite = request.headers.get("sec-fetch-site");
   if (fetchSite === "same-origin") return NextResponse.next();

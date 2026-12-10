@@ -9,7 +9,7 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { StatusBadge } from "@/components/ui";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { useAutoRefresh } from "@/lib/useAutoRefresh";
-import { EMPTY_EXTRA_FORM, EXTRA_CHECK_LABELS, EXTRA_CHECK_TYPES, ExtraCheckForm, ExtraCheckType, buildExtraCheckBody, heartbeatPingUrl } from "@/lib/extra-check-form";
+import { EMPTY_EXTRA_FORM, EXTRA_CHECK_LABELS, EXTRA_CHECK_TYPES, ExtraCheckForm, ExtraCheckType, NETWORK_PRESETS, NETWORK_PRESET_INFO, NetworkPreset, buildExtraCheckBody, buildNetworkPresetBodies, heartbeatPingUrl } from "@/lib/extra-check-form";
 
 type ExtraCheck = {
   id: string; name: string; checkType: string; config: Record<string, unknown>; enabled: boolean; intervalSec: number;
@@ -17,12 +17,13 @@ type ExtraCheck = {
   latestStatus?: "ok" | "fail" | "unknown"; latestDetail?: Record<string, unknown>; lastObservedAt?: string; lastPingAt?: string | null;
 };
 
-const SHOWN = new Set<string>(["domain", "dns", "tcp", "heartbeat"]); // ssl checks already appear in the websites list above
+const SHOWN = new Set<string>(["domain", "dns", "tcp", "heartbeat", "ping", "snmp"]); // ssl checks already appear in the websites list above
 
 function target(check: ExtraCheck): string {
   const c = check.config;
   if (check.checkType === "domain") return String(c.domain ?? "");
   if (check.checkType === "heartbeat") return `every ${Math.round(check.intervalSec / 60)} min + ${String(c.graceSec ?? 60)}s grace`;
+  if (check.checkType === "snmp") return `${String(c.hostname ?? "")} OID ${String(c.oid ?? "")}`;
   return `${String(c.hostname ?? "")}${c.port ? `:${String(c.port)}` : ""}${check.checkType === "dns" ? ` (${String(c.recordType ?? "A")})` : ""}`;
 }
 
@@ -34,6 +35,54 @@ function summary(check: ExtraCheck): string {
   if (check.checkType === "heartbeat" && check.lastPingAt) return `Last check-in ${new Date(check.lastPingAt).toLocaleString()}`;
   if (typeof d.reason === "string") return d.reason;
   return "";
+}
+
+/** One-click check bundles (ping + SNMP) for a network device. Each button POSTs the checks through the normal /api/checks flow. */
+export function NetworkPresets({ hostname: initialHost = "", onCreated }: { hostname?: string; onCreated?: () => void }) {
+  const [hostname, setHostname] = useState(initialHost);
+  const [community, setCommunity] = useState("public");
+  const [busy, setBusy] = useState<NetworkPreset | null>(null);
+  const [result, setResult] = useState<{ tone: "good" | "critical"; text: string } | null>(null);
+
+  async function apply(preset: NetworkPreset) {
+    setResult(null);
+    const built = buildNetworkPresetBodies(preset, hostname, community);
+    if (!built.bodies) { setResult({ tone: "critical", text: built.error ?? "Invalid preset." }); return; }
+    setBusy(preset);
+    let created = 0;
+    try {
+      for (const body of built.bodies) {
+        const response = await fetch("/api/checks", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+        const payload = await response.json().catch(() => null) as { error?: string } | null;
+        if (!response.ok) throw new Error(`${String(body.name)}: ${payload?.error ?? "could not be created."}`);
+        created += 1;
+      }
+      setResult({ tone: "good", text: `Created ${created} checks for ${hostname.trim()}.` });
+      onCreated?.();
+    } catch (e) {
+      setResult({ tone: "critical", text: `${created > 0 ? `Created ${created} of ${built.bodies.length} checks. ` : ""}${e instanceof Error ? e.message : "Could not create the checks."}` });
+      if (created > 0) onCreated?.();
+    } finally { setBusy(null); }
+  }
+
+  return (
+    <div style={{ display: "grid", gap: 10 }}>
+      <div className="form-grid-2">
+        <div className="field"><Label htmlFor="np-host">Device hostname or IP</Label><Input id="np-host" className="mono" value={hostname} onChange={(e) => setHostname(e.target.value)} placeholder="192.168.1.1" /></div>
+        <div className="field"><Label htmlFor="np-comm">SNMP community <span className="hint">(v2c, read-only)</span></Label><Input id="np-comm" autoComplete="off" value={community} onChange={(e) => setCommunity(e.target.value)} /></div>
+      </div>
+      <div style={{ display: "grid", gap: 8, gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 240px), 1fr))" }}>
+        {NETWORK_PRESETS.map((p) => (
+          <Button key={p} type="button" variant="secondary" disabled={busy !== null} onClick={() => void apply(p)} title={NETWORK_PRESET_INFO[p].detail} style={{ height: "auto", whiteSpace: "normal", textAlign: "left", justifyContent: "flex-start", padding: "8px 12px" }}>
+            {busy === p ? "Creating…" : NETWORK_PRESET_INFO[p].label}
+          </Button>
+        ))}
+      </div>
+      <div role="status" aria-live="polite">
+        {result && <p style={{ margin: 0, fontSize: 12.5, color: result.tone === "good" ? "var(--text-primary)" : "var(--critical-text)" }}>{result.tone === "good" ? "✓ " : "✕ Failed. "}{result.text}</p>}
+      </div>
+    </div>
+  );
 }
 
 export default function ExtraChecksSection() {
@@ -99,6 +148,12 @@ export default function ExtraChecksSection() {
       )}
       {error && !showForm && <p style={{ color: "var(--critical-text)", fontSize: 12, margin: 0 }}>{error}</p>}
 
+      <Card style={{ padding: 12, display: "grid", gap: 8 }}>
+        <p style={{ margin: 0, fontWeight: 600 }}>Network device presets</p>
+        <p style={{ margin: 0, fontSize: 12, color: "var(--text-secondary)" }}>Router, switch, firewall, printer or UPS without an agent: one click creates a ping check and an SNMP check.</p>
+        <NetworkPresets onCreated={() => void fetchData().catch(() => undefined)} />
+      </Card>
+
       {showForm && (
         <Card style={{ padding: 12 }}>
           <form onSubmit={submit} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
@@ -110,10 +165,16 @@ export default function ExtraChecksSection() {
               <div className="field"><Label>Name</Label><Input value={form.name} onChange={(e) => set("name", e.target.value)} maxLength={120} /></div>
             </div>
             {form.type === "domain" && <div className="field"><Label>Domain</Label><Input placeholder="example.com" value={form.domain} onChange={(e) => set("domain", e.target.value)} /></div>}
-            {(form.type === "ssl" || form.type === "dns" || form.type === "tcp") && (
+            {(form.type === "ssl" || form.type === "dns" || form.type === "tcp" || form.type === "ping" || form.type === "snmp") && (
               <div className="form-grid-2">
                 <div className="field"><Label>Hostname</Label><Input placeholder="example.com" value={form.hostname} onChange={(e) => set("hostname", e.target.value)} /></div>
-                {form.type !== "dns" && <div className="field"><Label>Port {form.type === "ssl" && <span className="hint">(default 443)</span>}</Label><Input inputMode="numeric" value={form.port} onChange={(e) => set("port", e.target.value)} /></div>}
+                {form.type !== "dns" && form.type !== "ping" && <div className="field"><Label>Port {form.type === "ssl" && <span className="hint">(default 443)</span>}{form.type === "snmp" && <span className="hint">(default 161)</span>}</Label><Input inputMode="numeric" value={form.port} onChange={(e) => set("port", e.target.value)} /></div>}
+              </div>
+            )}
+            {form.type === "snmp" && (
+              <div className="form-grid-2">
+                <div className="field"><Label>OID</Label><Input className="mono" placeholder="1.3.6.1.2.1.1.3.0" value={form.oid} onChange={(e) => set("oid", e.target.value)} /></div>
+                <div className="field"><Label>Community string <span className="hint">(SNMP v2c, read-only)</span></Label><Input autoComplete="off" value={form.community} onChange={(e) => set("community", e.target.value)} /></div>
               </div>
             )}
             {form.type === "dns" && (
@@ -148,7 +209,7 @@ export default function ExtraChecksSection() {
       )}
 
       {checks.length === 0 ? (
-        <p style={{ fontSize: 13, color: "var(--text-secondary)", margin: 0 }}>No domain, DNS, TCP or cron checks yet.</p>
+        <p style={{ fontSize: 13, color: "var(--text-secondary)", margin: 0 }}>No domain, DNS, TCP, ping, SNMP or cron checks yet. Use a preset above or choose Add check.</p>
       ) : checks.map((check) => (
         <Card key={check.id} style={{ padding: 12, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
           <div style={{ minWidth: 0 }}>

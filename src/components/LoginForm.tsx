@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
@@ -23,6 +23,14 @@ export function LoginForm() {
   const [busy, setBusy] = useState(false);
   const [mfaStep, setMfaStep] = useState(false);
   const [mfaCode, setMfaCode] = useState("");
+
+  // Single sign-on (OIDC): shown only when an administrator has enabled it; the callback reports failures as ?sso_error=<code>.
+  const [sso, setSso] = useState<{ label: string; enforced: boolean } | null>(null);
+  useEffect(() => {
+    const code = new URLSearchParams(window.location.search).get("sso_error");
+    if (code) setError(({ domain: "Your email domain is not allowed to sign in here.", disabled: "This account is disabled.", denied: "Sign-in was cancelled or denied by the identity provider.", expired: "The sign-in request expired. Please try again.", link: "An account with this email already exists. Ask an administrator to link it (your provider did not confirm the email address).", not_configured: "Single sign-on is not fully configured.", idp_unreachable: "The identity provider could not be reached." } as Record<string, string>)[code] ?? "Single sign-on failed. Please try again.");
+    fetch("/api/auth/sso/status").then((r) => (r.ok ? r.json() : null)).then((j) => { if (j?.enabled) setSso({ label: j.label, enforced: Boolean(j.enforced) }); }).catch(() => undefined);
+  }, []);
 
   function validate() {
     const next: { email?: string; password?: string } = {};
@@ -107,6 +115,11 @@ export function LoginForm() {
           {busy ? (setup ? "Creating…" : "Signing in…") : setup ? "Create administrator" : "Sign in"}
         </Button>
       </form>
+      {sso && !setup && (
+        <a href="/api/auth/sso/start" className={`mt-3 block w-full rounded-lg border border-line py-2.5 text-center text-sm font-semibold text-ink hover:bg-ink-50 ${focusRing}`}>
+          Sign in with {sso.label}
+        </a>
+      )}
       <Button variant="unstyled" type="button"
         onClick={() => { setSetup(!setup); setError(""); setSuccess(""); setFieldErrors({}); }}
         className={`mt-4 rounded-sm text-xs font-medium text-accent-600 hover:text-accent-700 ${focusRing}`}>

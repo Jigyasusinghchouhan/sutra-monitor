@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { api } from "@/lib/api-client";
-import { useLiveData } from "@/lib/useLiveData";
+import type { LiveData } from "@/lib/useLiveData";
 import type { HostDto } from "@/lib/api-types";
 import type { OsFamily } from "@/lib/os-family";
 import { OS_FAMILY_EMOJI } from "@/lib/os-family";
@@ -27,8 +27,7 @@ const svcTone = (s: Svc) => (s.state === "running" ? "good" : s.state === "faile
  * (with a "Monitor this" action that creates the agent-evaluated check), top processes, scheduled tasks / cron, volumes,
  * listening ports and network throughput. systemd / Docker / PM2 stay on their own tabs.
  */
-export function HostTab({ serverId, osFamily }: { serverId: string; osFamily: OsFamily | null }) {
-  const host = useLiveData(() => api.host(serverId), `host:${serverId}`);
+export function HostTab({ serverId, osFamily, host, part = "all" }: { serverId: string; osFamily: OsFamily | null; host: LiveData<HostDto>; part?: "services" | "processes" | "all" }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const data = host.data;
@@ -73,6 +72,7 @@ export function HostTab({ serverId, osFamily }: { serverId: string; osFamily: Os
   return (
     <div className="stack">
       {actionError && <div className="why-strip" role="alert"><span className="why-label">Could not monitor</span><span>{actionError}</span></div>}
+      {part !== "services" && (
       <Card>
         <CardHeader><h2>System</h2></CardHeader>
         <CardContent>
@@ -90,18 +90,21 @@ export function HostTab({ serverId, osFamily }: { serverId: string; osFamily: Os
           )}
         </CardContent>
       </Card>
+      )}
 
-      {kind && (
+      {part !== "processes" && kind && (
         <DataTable title={`${emoji} ${kind === "windows_service" ? "Windows services" : "launchd jobs"}${data ? ` (${data.services.length})` : ""}`} rows={data?.services ?? null} error={host.error} onRetry={() => void host.reload()}
           rowKey={(r) => `${r.kind}:${r.name}`} columns={serviceCols} searchText={(r) => `${r.name} ${r.displayName ?? ""}`} searchPlaceholder="Search services…" defaultSort={{ key: "state", dir: "asc" }}
           emptyTitle={kind === "windows_service" ? "No Windows services reported" : "No launchd jobs reported"} emptyBody="The agent has not reported them yet (needs agent 0.7.0 or newer), or PowerShell / launchctl is not available to it." storageKey={`host-services:${serverId}`} />
       )}
+      {part !== "services" && <>
       <DataTable title={`Top processes${data ? ` (${data.topProcesses.length})` : ""}`} rows={data?.topProcesses ?? null} error={host.error} onRetry={() => void host.reload()}
         rowKey={(r) => `${r.pid}:${r.name}`} columns={procCols} searchText={(r) => r.name} searchPlaceholder="Search processes…" emptyTitle="No processes reported" emptyBody="Needs agent 0.7.0 or newer." storageKey={`host-procs:${serverId}`} />
       <DataTable title={`Scheduled tasks${data ? ` (${data.scheduledTasks.length})` : ""}`} rows={data?.scheduledTasks ?? null} error={host.error} onRetry={() => void host.reload()}
         rowKey={(r) => `${r.kind}:${r.name}`} columns={taskCols} searchText={(r) => r.name} searchPlaceholder="Search tasks…" defaultSort={{ key: "result", dir: "desc" }} emptyTitle="No scheduled tasks reported" emptyBody="Windows Task Scheduler (non-Microsoft tasks) and the agent user's crontab are listed here." storageKey={`host-tasks:${serverId}`} defaultCollapsed />
       <DataTable title={`Listening TCP ports${data ? ` (${data.listeningPorts.length})` : ""}`} rows={data?.listeningPorts ?? null} error={host.error} onRetry={() => void host.reload()}
         rowKey={(r) => `${r.address}:${r.port}`} columns={portCols} searchText={(r) => `${r.port} ${r.processName ?? ""}`} searchPlaceholder="Search ports…" defaultSort={{ key: "port", dir: "asc" }} emptyTitle="No listening ports reported" emptyBody="Process names appear only for processes the agent's user may inspect." storageKey={`host-ports:${serverId}`} defaultCollapsed />
+      </>}
     </div>
   );
 }

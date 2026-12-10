@@ -3,7 +3,7 @@
 import type { CommandType } from "@/lib/agent-commands";
 import type { NotificationSchedule } from "../../apps/worker/src/notification-schedule";
 import type {
-  AgentsResponse, CheckDto, ChecksSummary, ComponentCounts, DashboardSummaryDto, HostDto, DockerDto, DockerImageDto, DockerNetworkDto, DockerVolumeDto, IncidentDto, MetricsDto,
+  AgentsResponse, CheckDto, ChecksSummary, ComponentCounts, DashboardSummaryDto, HostDto, InterfacesDto, DockerDto, DockerImageDto, DockerNetworkDto, DockerVolumeDto, IncidentDto, MetricsDto,
   NotificationChannelStats, NotificationDto, Pm2Response, ServerConfigurationDto, ServerConfigurationUpdate, ServerDto, ServiceDto, StatusEventDto, SystemdUnitDto,
 } from "./api-types";
 import type { Hosting } from "./status";
@@ -78,6 +78,8 @@ export const api = {
 
   docker: (id: string, status?: string) => request<{ containers: DockerDto[]; counts: ComponentCounts }>("GET", `/servers/${id}/docker${qs({ status })}`),
   host: (id: string) => request<HostDto>("GET", `/servers/${id}/host`),
+  createCheck: (body: Record<string, unknown>) => request<unknown>("POST", "/checks", body),
+  interfaces: (id: string, hours = 6) => request<InterfacesDto>("GET", `/servers/${id}/interfaces${qs({ hours: String(hours) })}`),
   /** "Monitor this" on a Windows service / launchd job: creates the agent-evaluated check (POST /api/checks). */
   monitorHostService: (serverId: string, kind: "windows_service" | "launchd_job", name: string) => request<unknown>("POST", "/checks", { checkType: kind, name: `${kind === "windows_service" ? "Windows service" : "launchd"}: ${name}`.slice(0, 120), serverId, config: kind === "windows_service" ? { service: name } : { label: name }, intervalSec: 60 }),
   services: (id: string, filter: { status?: string; kind?: string } = {}) => request<{ services: ServiceDto[]; counts: ComponentCounts }>("GET", `/servers/${id}/services${qs(filter)}`),

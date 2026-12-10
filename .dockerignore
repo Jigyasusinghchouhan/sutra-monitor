@@ -17,7 +17,8 @@ logs
 .claude
 tests
 docs
-scripts
+scripts/*
+!scripts/migrate.mjs
 deploy
 *.md
 Dockerfile*

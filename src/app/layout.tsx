@@ -3,6 +3,7 @@ import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { SITE_NAME, SITE_TAGLINE, SITE_URL } from "@/lib/site";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { PwaRegister } from "@/components/pwa/PwaRegister";
 import { ThemeScript } from "@/components/features/f12-theme/ThemeScript";
 
 const geistSans = Geist({
@@ -31,7 +32,8 @@ export const metadata: Metadata = {
     ],
     apple: [{ url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
   },
-  manifest: "/site.webmanifest",
+  // The manifest comes from src/app/manifest.ts (/manifest.webmanifest, linked automatically).
+  appleWebApp: { capable: true, title: SITE_NAME, statusBarStyle: "default" },
   openGraph: { siteName: SITE_NAME, title: TITLE, description: SITE_TAGLINE, url: SITE_URL, type: "website" },
   twitter: { card: "summary", title: TITLE, description: SITE_TAGLINE },
 };
@@ -46,7 +48,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       suppressHydrationWarning
     >
       <head><ThemeScript /></head>
-      <body className="min-h-full flex flex-col"><TooltipProvider delayDuration={300}>{children}</TooltipProvider></body>
+      <body className="min-h-full flex flex-col"><TooltipProvider delayDuration={300}>{children}</TooltipProvider><PwaRegister /></body>
     </html>
   );
 }

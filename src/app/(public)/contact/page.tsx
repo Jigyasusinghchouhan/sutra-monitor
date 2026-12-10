@@ -18,18 +18,18 @@ export default function ContactPage() {
             <p>Fill in the form and we will reply to the email address you provide. Please do not include passwords, API keys or other secrets.</p>
             <ContactForm />
           </Section>
-          <aside className="space-y-6 text-sm text-ink-600">
+          <aside className="space-y-6 text-sm text-[var(--text-secondary)]">
             {contactEmail && (
               <div>
-                <h2 className="font-semibold text-ink">Email</h2>
-                <p className="mt-1"><a className="text-accent-600 underline underline-offset-4" href={`mailto:${contactEmail}`}>{contactEmail}</a></p>
+                <h2 className="font-semibold text-[var(--text-primary)]">Email</h2>
+                <p className="mt-1"><a className="text-[var(--accent)] underline underline-offset-4" href={`mailto:${contactEmail}`}>{contactEmail}</a></p>
               </div>
             )}
             <div>
-              <h2 className="font-semibold text-ink">Security issues</h2>
+              <h2 className="font-semibold text-[var(--text-primary)]">Security issues</h2>
               <p className="mt-1">
                 {securityEmail
-                  ? <>Report vulnerabilities to <a className="text-accent-600 underline underline-offset-4" href={`mailto:${securityEmail}`}>{securityEmail}</a>. See the <Link href="/security">security page</Link>.</>
+                  ? <>Report vulnerabilities to <a className="text-[var(--accent)] underline underline-offset-4" href={`mailto:${securityEmail}`}>{securityEmail}</a>. See the <Link href="/security">security page</Link>.</>
                   : <>Please read the <Link href="/security">security page</Link> before reporting a vulnerability.</>}
               </p>
             </div>

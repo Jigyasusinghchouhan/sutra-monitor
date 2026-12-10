@@ -1,6 +1,6 @@
 "use client";
 
-import { ReactNode } from "react";
+import { ReactNode, useSyncExternalStore } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { Skeleton as ShadcnSkeleton } from "@/components/ui/skeleton";
@@ -81,8 +81,50 @@ export function ErrorState({ message, onRetry, title, description, details, acti
   );
 }
 
-export function Skeleton({ height = 14, width = "100%" }: { height?: number; width?: number | string }) {
-  return <ShadcnSkeleton style={{ height, width }} />;
+export function Skeleton({ height = 14, width = "100%", circle = false, className }: { height?: number; width?: number | string; circle?: boolean; className?: string }) {
+  return <ShadcnSkeleton aria-hidden="true" className={[circle ? "is-circle" : "", className ?? ""].filter(Boolean).join(" ") || undefined} style={{ height, width }} />;
+}
+
+/** Status as icon + text (never colour alone). Tone colours come from the reserved status tokens. */
+export function StatusPill({ status, label, size = "md", className }: { status: Status; label: string; size?: "sm" | "md"; className?: string }) {
+  const Icon = statusIcon[status];
+  return (
+    <span className={["status-pill", `tone-${status}`, size === "sm" ? "sm" : "", className ?? ""].filter(Boolean).join(" ")}>
+      <Icon aria-hidden="true" />
+      {label}
+    </span>
+  );
+}
+
+function subscribeSecond(cb: () => void) {
+  const id = window.setInterval(cb, 1000);
+  return () => window.clearInterval(id);
+}
+const nowSecond = () => Math.floor(Date.now() / 1000);
+const noNow = () => null;
+
+function formatAge(sec: number): string {
+  if (sec < 5) return "just now";
+  if (sec < 60) return `${sec}s ago`;
+  if (sec < 3600) return `${Math.floor(sec / 60)}m ago`;
+  if (sec < 86400) return `${Math.floor(sec / 3600)}h ago`;
+  return `${Math.floor(sec / 86400)}d ago`;
+}
+
+/** "updated 12s ago" — re-renders every second client-side; renders nothing for a missing timestamp. `staleAfterSec` flags old data in text and colour. */
+export function FreshnessLabel({ at, prefix = "updated", staleAfterSec, className }: { at: string | number | Date | null | undefined; prefix?: string; staleAfterSec?: number; className?: string }) {
+  const now = useSyncExternalStore(subscribeSecond, nowSecond, noNow);
+  const ts = at == null ? NaN : new Date(at).getTime();
+  if (Number.isNaN(ts)) return null;
+  const iso = new Date(ts).toISOString();
+  if (now === null) return <time dateTime={iso} className={`freshness ${className ?? ""}`.trim()}>{prefix}</time>;
+  const age = Math.max(0, now - Math.floor(ts / 1000));
+  const stale = staleAfterSec !== undefined && age > staleAfterSec;
+  return (
+    <time dateTime={iso} title={new Date(ts).toLocaleString()} className={`freshness ${stale ? "is-stale" : ""} ${className ?? ""}`.trim()}>
+      {prefix} {formatAge(age)}{stale ? " (stale)" : ""}
+    </time>
+  );
 }
 
 export function TableSkeleton({ rows = 6, cols = 5 }: { rows?: number; cols?: number }) {

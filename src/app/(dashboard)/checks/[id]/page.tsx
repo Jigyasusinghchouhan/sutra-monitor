@@ -10,7 +10,9 @@ import { Button } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "@/components/ui/table";
 import { CheckDownFor } from "@/components/features/f03-downfor";
+import { ApiFlowSteps } from "@/components/config/ApiFlowSteps";
 import { StreakDuration } from "@/components/websites/StreakDuration";
+import { CheckLocations } from "@/components/checks/CheckLocations";
 import { SslExpiryBadge } from "@/components/websites/SslExpiryBadge";
 import type { SslCertificateInfo } from "@/lib/website-streaks";
 
@@ -27,7 +29,7 @@ type Result = { status: "ok" | "fail" | "unknown"; latencyMs: number | null; det
  * Logs modal's "Recent failures" tab on the Services/Docker pages instead of this inline table. */
 function formatDetail(detail: Record<string, unknown>): { key: string; value: string; critical: boolean }[] {
   return Object.entries(detail)
-    .filter(([key]) => key !== "target" && key !== "recentLogs")
+    .filter(([key, value]) => key !== "target" && key !== "recentLogs" && !(key === "steps" && Array.isArray(value)))
     .map(([key, value]) => {
       let formatted = "-";
       if (value === null) {
@@ -146,6 +148,14 @@ export default function CheckDetailPage({ params }: { params: Promise<{ id: stri
         <div className="metric-tile"><div className="label">Pass rate (recent)</div><div className={`value tabular ${passTone}`} style={{ fontSize: 20 }}>{passPct != null ? `${passPct}%` : "—"}</div></div>
       </div>
 
+      {["website", "ssl", "dns", "tcp"].includes(check.checkType) && <CheckLocations checkId={check.id} />}
+
+      {check.checkType === "api_flow" && results[0] && (
+        <Card style={{ marginBottom: 16 }}>
+          <CardHeader><h2>Latest run, step by step</h2></CardHeader>
+          <div style={{ padding: 12 }}><ApiFlowSteps detail={results[0].detail} /></div>
+        </Card>
+      )}
       <Card>
         <CardHeader><h2>Recent results ({results.length})</h2><span className="mono" style={{ fontSize: 11, color: "var(--text-faint)" }}>Server: {check.serverId ? <Link href={`/servers/${check.serverId}`} style={{ color: "var(--accent)" }}>{check.serverName}</Link> : "worker-run"}</span></CardHeader>
         <div className="table-wrap" style={{ border: "none", borderRadius: 0 }}>

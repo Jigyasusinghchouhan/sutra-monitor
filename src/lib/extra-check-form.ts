@@ -1,24 +1,24 @@
 /** Form state -> POST /api/checks body for the non-HTTP check types (ssl, domain, dns, tcp, heartbeat). Pure, unit-tested. */
-export const EXTRA_CHECK_TYPES = ["ssl", "domain", "dns", "tcp", "heartbeat"] as const;
+export const EXTRA_CHECK_TYPES = ["ssl", "domain", "dns", "tcp", "heartbeat", "ping", "snmp"] as const;
 export type ExtraCheckType = (typeof EXTRA_CHECK_TYPES)[number];
 
 export const EXTRA_CHECK_LABELS: Record<ExtraCheckType, string> = {
-  ssl: "SSL certificate expiry", domain: "Domain expiry (RDAP)", dns: "DNS resolution", tcp: "TCP port", heartbeat: "Cron / heartbeat",
+  ssl: "SSL certificate expiry", domain: "Domain expiry (RDAP)", dns: "DNS resolution", tcp: "TCP port", heartbeat: "Cron / heartbeat", ping: "Ping (ICMP reachability)", snmp: "SNMP value (OID)",
 };
 
 export type ExtraCheckForm = {
   type: ExtraCheckType; name: string; hostname: string; port: string; domain: string; recordType: string; expected: string;
-  warnDays: string; graceSec: string; periodMin: string;
+  warnDays: string; graceSec: string; periodMin: string; community: string; oid: string;
   failureThreshold: string; retryIntervalSec: string; confirmations: string; flapCooldownMinutes: string;
 };
 
 export const EMPTY_EXTRA_FORM: ExtraCheckForm = {
-  type: "tcp", name: "", hostname: "", port: "", domain: "", recordType: "A", expected: "", warnDays: "", graceSec: "60", periodMin: "60",
+  type: "tcp", name: "", hostname: "", port: "", domain: "", recordType: "A", expected: "", warnDays: "", graceSec: "60", periodMin: "60", community: "public", oid: "",
   failureThreshold: "2", retryIntervalSec: "", confirmations: "0", flapCooldownMinutes: "",
 };
 
 /** Sensible probe interval per type: SSL/domain change slowly, the rest are cheap. */
-const DEFAULT_INTERVAL_SEC: Record<ExtraCheckType, number> = { ssl: 21_600, domain: 43_200, dns: 300, tcp: 60, heartbeat: 3_600 };
+const DEFAULT_INTERVAL_SEC: Record<ExtraCheckType, number> = { ssl: 21_600, domain: 43_200, dns: 300, tcp: 60, heartbeat: 3_600, ping: 60, snmp: 120 };
 
 export function buildExtraCheckBody(f: ExtraCheckForm): { body?: Record<string, unknown>; error?: string } {
   const name = f.name.trim();
@@ -38,6 +38,14 @@ export function buildExtraCheckBody(f: ExtraCheckForm): { body?: Record<string, 
     if (!f.hostname.trim()) return { error: "Enter a hostname or IP address." };
     if (!f.port) return { error: "Enter a port." };
     config = { hostname: f.hostname.trim(), port: Number(f.port) };
+  } else if (f.type === "ping") {
+    if (!f.hostname.trim()) return { error: "Enter a hostname or IP address." };
+    config = { hostname: f.hostname.trim() };
+  } else if (f.type === "snmp") {
+    if (!f.hostname.trim()) return { error: "Enter a hostname or IP address." };
+    if (!/^\d+(\.\d+)+$/.test(f.oid.trim())) return { error: "Enter a numeric OID such as 1.3.6.1.2.1.1.3.0." };
+    if (!f.community.trim()) return { error: "Enter the SNMP community string." };
+    config = { hostname: f.hostname.trim(), port: f.port ? Number(f.port) : 161, community: f.community.trim(), oid: f.oid.trim(), version: "2c" };
   } else {
     const minutes = Number(f.periodMin);
     if (!Number.isFinite(minutes) || minutes < 0.5) return { error: "Expected check-in period must be at least 0.5 minutes." };
@@ -57,4 +65,44 @@ export function buildExtraCheckBody(f: ExtraCheckForm): { body?: Record<string, 
 /** The URL a cron job should call. `origin` is the dashboard origin (window.location.origin in the browser). */
 export function heartbeatPingUrl(origin: string, token: string): string {
   return `${origin.replace(/\/$/, "")}/api/heartbeat/${token}`;
+}
+
+export const NETWORK_PRESETS = ["router", "firewall", "printer", "ups"] as const;
+export type NetworkPreset = (typeof NETWORK_PRESETS)[number];
+
+export const SYS_UPTIME_OID = "1.3.6.1.2.1.1.3.0";
+export const PRINTER_LIFE_COUNT_OID = "1.3.6.1.2.1.43.10.2.1.4.1.1";
+export const UPS_BATTERY_STATUS_OID = "1.3.6.1.2.1.33.1.2.1.0";
+
+export const NETWORK_PRESET_INFO: Record<NetworkPreset, { label: string; detail: string }> = {
+  router: { label: "Router/Switch: ping + sysUpTime", detail: "Reachability plus uptime (a reboot shows as a counter reset)." },
+  firewall: { label: "Firewall: ping + sysUpTime", detail: "Reachability plus uptime." },
+  printer: { label: "Printer: ping + SNMP (prtMarkerLifeCount)", detail: "Reachability plus the page counter (1.3.6.1.2.1.43.10.2.1.4.1.1)." },
+  ups: { label: "UPS: ping + SNMP battery status", detail: "Reachability plus upsBatteryStatus (1.3.6.1.2.1.33.1.2.1.0)." },
+};
+
+const PRESET_SNMP: Record<NetworkPreset, { oid: string; suffix: string }> = {
+  router: { oid: SYS_UPTIME_OID, suffix: "sysUpTime" },
+  firewall: { oid: SYS_UPTIME_OID, suffix: "sysUpTime" },
+  printer: { oid: PRINTER_LIFE_COUNT_OID, suffix: "prtMarkerLifeCount" },
+  ups: { oid: UPS_BATTERY_STATUS_OID, suffix: "battery status" },
+};
+
+/** The POST /api/checks bodies (one ping + one SNMP) a network-device preset creates for `hostname`. Pure. */
+export function buildNetworkPresetBodies(preset: NetworkPreset, hostname: string, community = "public"): { bodies?: Record<string, unknown>[]; error?: string } {
+  const host = hostname.trim();
+  if (!host) return { error: "Enter the device's hostname or IP address." };
+  const snmp = PRESET_SNMP[preset];
+  const base = { ...EMPTY_EXTRA_FORM, hostname: host, community };
+  const forms: ExtraCheckForm[] = [
+    { ...base, type: "ping", name: `${host} ping` },
+    { ...base, type: "snmp", name: `${host} ${snmp.suffix}`, oid: snmp.oid },
+  ];
+  const bodies: Record<string, unknown>[] = [];
+  for (const f of forms) {
+    const built = buildExtraCheckBody(f);
+    if (!built.body) return { error: built.error };
+    bodies.push(built.body);
+  }
+  return { bodies };
 }

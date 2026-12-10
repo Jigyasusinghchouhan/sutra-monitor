@@ -1,4 +1,6 @@
+import { validateSnmpInterfacesFields } from "./snmp-config";
 import { LAUNCHD_LABEL_RE, WINDOWS_SERVICE_NAME_RE } from "./host-inventory";
+import { validateApiFlowConfig } from "./api-flow-config";
 import { validateResolvedTarget, validateTargetHost, validateTargetUrl } from "../../apps/worker/src/net-guard";
 
 /**
@@ -32,9 +34,12 @@ function str(value: unknown, max: number): string | null {
   return typeof value === "string" && value.length <= max ? value : null;
 }
 
-export async function validateCheckConfig(checkType: string, input: unknown): Promise<Result> {
+/** `existing` is the stored config on update (lets blank secret fields keep their current encrypted value). */
+export async function validateCheckConfig(checkType: string, input: unknown, existing?: Record<string, unknown> | null): Promise<Result> {
   if (!input || typeof input !== "object" || Array.isArray(input)) return fail("Config must be an object.");
   const c = input as Record<string, unknown>;
+
+  if (checkType === "api_flow") return validateApiFlowConfig(c, existing);
 
   if (checkType === "systemd_service" || checkType === "systemd_timer") {
     const unit = str(c.unit, 255);
@@ -122,6 +127,17 @@ export async function validateCheckConfig(checkType: string, input: unknown): Pr
     const timeoutMs = c.timeoutMs === undefined ? 10_000 : Number(c.timeoutMs);
     if (!Number.isInteger(timeoutMs) || timeoutMs < 1_000 || timeoutMs > 30_000) return fail("Timeout must be between 1000 and 30000 ms.");
     return { ok: true, config: { hostname, port, timeoutMs } };
+  }
+
+  if (checkType === "snmp_interfaces") {
+    const hostname = str(c.hostname, 253)?.trim();
+    if (!hostname) return fail("A hostname or IP address is required.");
+    if (/[\s/@?#]/.test(hostname)) return fail("Hostname must be a bare host name (no scheme, path or credentials).");
+    const host = validateTargetHost(hostname);
+    if (!host.ok) return fail(host.error);
+    const resolved = await validateResolvedTarget(hostname);
+    if (!resolved.ok) return fail(resolved.error);
+    return validateSnmpInterfacesFields(c, hostname);
   }
 
   if (checkType === "heartbeat") {

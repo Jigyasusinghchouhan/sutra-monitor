@@ -21,13 +21,14 @@ export default async function DashboardLayout({ children }: { children: React.Re
 
   return (
     <div className="app-shell">
+      <a href="#main-content" className="skip-link">Skip to content</a>
       <KeyboardShortcuts />
       <OfflineBanner />
       <Sidebar />
       <div className="app-main-wrap" style={{ display: "flex", flexDirection: "column", flex: 1, minWidth: 0, width: "100%", maxWidth: "100%" }}>
         <Topbar />
         <AttentionBar />
-        <main className="fade-in" style={{ flex: 1, minWidth: 0, width: "100%" }}>{children}</main>
+        <main id="main-content" tabIndex={-1} className="fade-in" style={{ flex: 1, minWidth: 0, width: "100%", outline: "none" }}>{children}</main>
       </div>
       <CommandPalette />
       <CriticalAlertSignal mode="dashboard" />

@@ -1,0 +1,5 @@
+Sutra Monitor installed.
+  URL: {{ .Values.config.appUrl }}
+Back up MONITOR_ENCRYPTION_KEY NOW (losing it makes stored channel credentials unrecoverable):
+  kubectl -n {{ .Release.Namespace }} get secret {{ include "sutra.secretName" . }} -o jsonpath='{.data.MONITOR_ENCRYPTION_KEY}' | base64 -d
+The worker is a singleton (advisory lock) - never scale it above 1. See docs/HA.md.

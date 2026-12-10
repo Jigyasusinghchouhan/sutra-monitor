@@ -25,7 +25,7 @@ export async function POST(request: NextRequest) {
   const admin = authz.admin;
   const body = await request.json().catch(() => null);
   const kind = body?.kind;
-  if (!isChannelKind(kind)) return NextResponse.json({ error: "kind must be slack, teams_webhook, pagerduty, webhook, google_chat or email." }, { status: 400 });
+  if (!isChannelKind(kind)) return NextResponse.json({ error: "kind must be slack, teams_webhook, pagerduty, webhook, google_chat, email or web_push." }, { status: 400 });
   const nameError = validateChannelName(body?.name);
   if (nameError) return NextResponse.json({ error: nameError }, { status: 400 });
   const targetError = await validateChannelTarget(kind, body?.target);

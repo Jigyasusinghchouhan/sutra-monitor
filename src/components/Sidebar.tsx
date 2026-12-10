@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
-  IconAlertTriangle, IconBell, IconChevronDown, IconChevronLeft, IconChevronRight, IconExternalLink, IconGrid, IconLogOut, IconServer, IconSettings, IconUsers, IconWifi, IconX, IconZap,
+  IconActivity, IconAlertTriangle, IconBell, IconFileText, IconChevronDown, IconChevronLeft, IconChevronRight, IconExternalLink, IconGrid, IconLogOut, IconServer, IconSettings, IconTerminal, IconUsers, IconWifi, IconX, IconZap,
 } from "./icons";
 import { api, sharedJson } from "@/lib/api-client";
 import { Badge } from "@/components/ui/badge";
@@ -21,8 +21,15 @@ const nav: NavLeaf[] = [
   { href: "/", label: "Dashboard", Icon: IconGrid },
   { href: "/servers", label: "Servers", Icon: IconServer, badgeKey: "servers" },
   { href: "/agents", label: "Agents", Icon: IconWifi, badgeKey: "agents" },
+  { href: "/kubernetes", label: "Kubernetes", Icon: IconGrid },
   { href: "/websites", label: "Websites", Icon: IconExternalLink },
   { href: "/incidents", label: "Incidents", Icon: IconAlertTriangle, badgeKey: "incidents" },
+  { href: "/logs", label: "Logs", Icon: IconTerminal },
+  { href: "/metrics", label: "Metrics", Icon: IconActivity },
+  { href: "/dashboards", label: "Dashboards", Icon: IconGrid },
+  { href: "/reports", label: "Reports", Icon: IconFileText },
+  { href: "/on-call", label: "On-call", Icon: IconUsers },
+  { href: "/alert-rules", label: "Alert rules", Icon: IconZap },
   { href: "/notifications", label: "Notifications", Icon: IconBell, badgeKey: "notifications" },
   { href: "/configuration", label: "Configuration", Icon: IconSettings },
 ];

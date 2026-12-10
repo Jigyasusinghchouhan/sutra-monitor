@@ -1,0 +1,67 @@
+{{- if .Values.networkPolicy.enabled }}
+# web: reachable only from the ingress controller namespace. postgres: reachable only from this release's
+# web/worker/migrate pods. Worker and migrate accept no inbound traffic.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "sutra.name" . }}-web
+  labels: {{- include "sutra.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: {{- include "sutra.selector" (dict "root" $ "component" "web") | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {{- toYaml .Values.networkPolicy.ingressControllerNamespaceLabels | nindent 14 }}
+      ports:
+        - { port: {{ .Values.web.port }}, protocol: TCP }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "sutra.name" . }}-no-ingress-jobs
+  labels: {{- include "sutra.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchExpressions:
+      - { key: app.kubernetes.io/instance, operator: In, values: [{{ .Release.Name | quote }}] }
+      - { key: app.kubernetes.io/component, operator: In, values: [worker, migrate] }
+  policyTypes: [Ingress]
+{{- if .Values.database.bundled.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "sutra.name" . }}-postgres
+  labels: {{- include "sutra.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: {{- include "sutra.selector" (dict "root" $ "component" "postgres") | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - { key: app.kubernetes.io/instance, operator: In, values: [{{ .Release.Name | quote }}] }
+              - { key: app.kubernetes.io/component, operator: In, values: [web, worker, migrate] }
+      ports:
+        - { port: 5432, protocol: TCP }
+{{- end }}
+{{- if .Values.networkPolicy.restrictEgress }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "sutra.name" . }}-egress
+  labels: {{- include "sutra.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  policyTypes: [Egress]
+  egress:
+    - ports: [{ port: 53, protocol: UDP }, { port: 53, protocol: TCP }]
+    - ports: [{ port: 5432, protocol: TCP }, { port: 443, protocol: TCP }, { port: 587, protocol: TCP }, { port: 465, protocol: TCP }]
+{{- end }}
+{{- end }}

@@ -3,7 +3,7 @@
 import { FormEvent, MouseEvent, useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { StatusBadge, EmptyState, ErrorState } from "@/components/ui";
-import { IconAlertTriangle, IconCheckCircle, IconDownload, IconFileText, IconSearch, IconX } from "@/components/icons";
+import { IconCheckCircle, IconDownload, IconFileText, IconSearch, IconX } from "@/components/icons";
 import { useAutoRefresh } from "@/lib/useAutoRefresh";
 import { RefreshControls } from "@/components/RefreshControls";
 import { usePagination } from "@/lib/usePagination";
@@ -18,10 +18,10 @@ import { Label } from "@/components/ui/label";
 import { TabBar } from "@/components/TabBar";
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "@/components/ui/table";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
-import { SnoozeRowAction } from "@/components/features/f04-snooze";
+import { useNow } from "@/lib/features/f04-snooze";
+import { IncidentList, IncidentListSkeleton } from "@/components/incidents/IncidentList";
 import { Badge } from "@/components/ui/badge";
-import { DownFor } from "@/components/features/f03-downfor";
-import { SummaryStrip, SummaryStripSkeleton, type SummaryStripItem } from "@/components/SummaryStrip";
+import { SummaryStrip, type SummaryStripItem } from "@/components/SummaryStrip";
 
 type Incident = {
   id: string;
@@ -35,6 +35,8 @@ type Incident = {
   autoResolved?: boolean;
   checkId?: string;
   snoozedUntil?: string | null;
+  serverId?: string;
+  ownerEmail?: string | null;
 };
 
 // The list endpoint returns the shared IncidentDto inside the standard envelope;
@@ -53,6 +55,8 @@ type IncidentRow = {
   autoResolved: boolean;
   checkId?: string;
   snoozedUntil?: string | null;
+  serverId?: string | null;
+  ownerEmail?: string | null;
 };
 
 const fromDto = (i: IncidentRow): Incident => ({
@@ -67,6 +71,8 @@ const fromDto = (i: IncidentRow): Incident => ({
   autoResolved: i.autoResolved,
   checkId: i.checkId,
   snoozedUntil: i.snoozedUntil ?? null,
+  serverId: i.serverId ?? undefined,
+  ownerEmail: i.ownerEmail ?? null,
 });
 
 type Deletion = {
@@ -236,11 +242,8 @@ function downloadSingleIncidentMarkdown(
 export default function IncidentsPage() {
   const [incidents, setIncidents] = useState<Incident[]>([]);
   const [tab, setTab] = useState<(typeof tabs)[number]>("All");
-  const [search, setSearch] = useState("");
-  const [severityFilter, setSeverityFilter] = useState<"all" | "critical" | "warning">("all");
-  const [serverFilter, setServerFilter] = useState<string>("all");
-  const [viewMode, setViewMode] = useState<"cards" | "table">("cards");
   const [initialLoading, setInitialLoading] = useState(true);
+  const now = useNow();
   const [me, setMe] = useState<{ email: string } | null>(null);
   const [deletions, setDeletions] = useState<Deletion[]>([]);
 
@@ -448,9 +451,9 @@ export default function IncidentsPage() {
     setReportTarget(null);
   }
 
-  function requestDelete(incident: Incident, event: MouseEvent) {
-    event.preventDefault();
-    event.stopPropagation();
+  function requestDelete(incident: Incident, event?: MouseEvent) {
+    event?.preventDefault();
+    event?.stopPropagation();
     setDeletingIncident(incident);
   }
 
@@ -475,14 +478,6 @@ export default function IncidentsPage() {
     }),
     [incidents, deletions]
   );
-
-  const serverNames = useMemo(() => {
-    const set = new Set<string>();
-    for (const i of incidents) {
-      if (i.serverName) set.add(i.serverName);
-    }
-    return Array.from(set).sort();
-  }, [incidents]);
 
   const reportsList = useMemo(() => {
     return incidents.filter((i) => {
@@ -510,22 +505,8 @@ export default function IncidentsPage() {
       baseList = incidents.filter((i) => i.status === "resolved");
     }
 
-    return baseList.filter((i) => {
-      if (severityFilter !== "all" && i.severity !== severityFilter) return false;
-      if (serverFilter !== "all" && (i.serverName ?? "Worker-run") !== serverFilter) return false;
-      if (search.trim()) {
-        const q = search.toLowerCase();
-        const matches =
-          i.checkName.toLowerCase().includes(q) ||
-          (i.serverName && i.serverName.toLowerCase().includes(q)) ||
-          i.summary.toLowerCase().includes(q) ||
-          i.severity.toLowerCase().includes(q) ||
-          i.status.toLowerCase().includes(q);
-        if (!matches) return false;
-      }
-      return true;
-    });
-  }, [tab, reportsList, incidents, severityFilter, serverFilter, search]);
+    return baseList;
+  }, [tab, reportsList, incidents]);
 
   const { page, setPage, pageSize, setPageSize, pageCount, pageItems, totalItems } = usePagination(visible);
 
@@ -914,428 +895,17 @@ export default function IncidentsPage() {
           <Pagination page={page} setPage={setPage} pageSize={pageSize} setPageSize={setPageSize} pageCount={pageCount} totalItems={totalItems} />
         </div>
       ) : initialLoading && incidents.length === 0 ? (
-        <div style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: 12 }}>
-          {Array.from({ length: 4 }).map((_, idx) => (
-            <Card key={idx} style={{ padding: 16 }}>
-              <div style={{ display: "flex", gap: 14, alignItems: "center" }}>
-                <div className="skeleton" style={{ width: 28, height: 28, borderRadius: "50%", flexShrink: 0 }} />
-                <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 8 }}>
-                  <div className="skeleton" style={{ width: "35%", height: 16, borderRadius: 4 }} />
-                  <div className="skeleton" style={{ width: "65%", height: 12, borderRadius: 4 }} />
-                </div>
-                <div className="skeleton" style={{ width: 120, height: 28, borderRadius: 6, flexShrink: 0 }} />
-              </div>
-            </Card>
-          ))}
-        </div>
+        <IncidentListSkeleton />
       ) : (
-        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-          {/* Incident Search and Filter Toolbar */}
-          <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", justifyContent: "space-between", marginTop: 4 }}>
-            <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", flex: 1 }}>
-              <div className="global-search" style={{ maxWidth: 300, width: "100%" }}>
-                <IconSearch className="icon-svg" />
-                <Input
-                  variant="bare"
-                  value={search}
-                  onChange={(e) => {
-                    setSearch(e.target.value);
-                    setPage(1);
-                  }}
-                  placeholder="Search check, server, reason..."
-                />
-                {search && (
-                  <Button
-                    variant="ghost"
-                    size="xs"
-                    onClick={() => {
-                      setSearch("");
-                      setPage(1);
-                    }}
-                    style={{ padding: "0 6px", height: 20 }}
-                    aria-label="Clear search"
-                  >
-                    <IconX style={{ width: 12, height: 12 }} />
-                  </Button>
-                )}
-              </div>
-
-              <select
-                className="select"
-                value={severityFilter}
-                onChange={(e) => {
-                  setSeverityFilter(e.target.value as typeof severityFilter);
-                  setPage(1);
-                }}
-                style={{
-                  padding: "6px 10px",
-                  fontSize: 12,
-                  borderRadius: "var(--radius)",
-                  background: "var(--surface-1)",
-                  border: "1px solid var(--border)",
-                  color: "var(--text-primary)",
-                }}
-              >
-                <option value="all">All Severities</option>
-                <option value="critical">Critical Only</option>
-                <option value="warning">Warning Only</option>
-              </select>
-
-              {serverNames.length > 0 && (
-                <select
-                  className="select"
-                  value={serverFilter}
-                  onChange={(e) => {
-                    setServerFilter(e.target.value);
-                    setPage(1);
-                  }}
-                  style={{
-                    padding: "6px 10px",
-                    fontSize: 12,
-                    borderRadius: "var(--radius)",
-                    background: "var(--surface-1)",
-                    border: "1px solid var(--border)",
-                    color: "var(--text-primary)",
-                    maxWidth: 220,
-                  }}
-                >
-                  <option value="all">All Hosts ({serverNames.length})</option>
-                  {serverNames.map((srv) => (
-                    <option key={srv} value={srv}>
-                      {srv}
-                    </option>
-                  ))}
-                </select>
-              )}
-
-              {(search || severityFilter !== "all" || serverFilter !== "all") && (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => {
-                    setSearch("");
-                    setSeverityFilter("all");
-                    setServerFilter("all");
-                    setPage(1);
-                  }}
-                  style={{ fontSize: 11.5 }}
-                >
-                  Reset filters
-                </Button>
-              )}
-            </div>
-
-            <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
-              <span className="mono" style={{ fontSize: 12, color: "var(--text-faint)" }}>
-                {visible.length} {visible.length === 1 ? "incident" : "incidents"}
-              </span>
-              <div className="view-toggle">
-                <Button
-                  variant="unstyled"
-                  data-state={viewMode === "cards" ? "on" : "off"}
-                  onClick={() => setViewMode("cards")}
-                  title="Cards view"
-                >
-                  Cards
-                </Button>
-                <Button
-                  variant="unstyled"
-                  data-state={viewMode === "table" ? "on" : "off"}
-                  onClick={() => setViewMode("table")}
-                  title="Table view"
-                >
-                  Table
-                </Button>
-              </div>
-            </div>
-          </div>
-
-          {visible.length === 0 ? (
-            <Card>
-              <EmptyState
-                icon={<IconCheckCircle className="icon-svg" />}
-                title={
-                  search || severityFilter !== "all" || serverFilter !== "all"
-                    ? "No matching incidents"
-                    : tab === "Active"
-                      ? "Everything is operating normally"
-                      : tab === "All"
-                        ? "No incidents recorded"
-                        : `No ${tab.toLowerCase()} incidents`
-                }
-                body={
-                  search || severityFilter !== "all" || serverFilter !== "all"
-                    ? "Try adjusting or clearing your search and filters."
-                    : tab === "Active"
-                      ? "No open incidents right now."
-                      : tab === "All"
-                        ? "All checks are reporting normally."
-                        : "Nothing to show in this view."
-                }
-                tone={tab === "Active" || tab === "All" ? "positive" : "neutral"}
-              />
-            </Card>
-          ) : viewMode === "table" ? (
-            <div className="table-wrap">
-              <Table variant="Sutra">
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Incident / Check</TableHead>
-                    <TableHead>Server</TableHead>
-                    <TableHead>Severity</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead>Triggered</TableHead>
-                    <TableHead>Report</TableHead>
-                    <TableHead style={{ textAlign: "right" }}>Actions</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {pageItems.map((incident) => (
-                    <TableRow key={incident.id}>
-                      <TableCell>
-                        <div style={{ display: "flex", flexDirection: "column" }}>
-                          <Link href={`/incidents/${incident.id}`} className="cell-title link-accent">
-                            {incident.checkName}
-                          </Link>
-                          <span
-                            style={{
-                              fontSize: 11,
-                              color: "var(--text-faint)",
-                              maxWidth: 360,
-                              overflow: "hidden",
-                              textOverflow: "ellipsis",
-                              whiteSpace: "nowrap",
-                            }}
-                          >
-                            {incident.summary}
-                          </span>
-                        </div>
-                      </TableCell>
-                      <TableCell>{incident.serverName ?? "Worker-run"}</TableCell>
-                      <TableCell>
-                        <StatusBadge
-                          status={incident.severity === "critical" ? "critical" : "warning"}
-                          label={incident.severity}
-                        />
-                      </TableCell>
-                      <TableCell>
-                        <Badge
-                          variant="chip"
-                          style={{
-                            textTransform: "capitalize",
-                            color:
-                              incident.status === "open"
-                                ? "var(--critical-text)"
-                                : incident.status === "acknowledged"
-                                  ? "var(--warning-text)"
-                                  : "var(--good-text)",
-                            background:
-                              incident.status === "open"
-                                ? "rgba(239, 68, 68, 0.12)"
-                                : incident.status === "acknowledged"
-                                  ? "rgba(245, 158, 11, 0.12)"
-                                  : "rgba(34, 197, 94, 0.12)",
-                          }}
-                        >
-                          {incident.status}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="mono" style={{ fontSize: 11.5 }}>
-                        <div>
-                          {new Date(incident.openedAt).toLocaleDateString()}{" "}
-                          {new Date(incident.openedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
-                        </div>
-                        {incident.status !== "resolved" && <DownFor since={incident.openedAt} compact />}
-                      </TableCell>
-                      <TableCell>
-                        {incident.hasReport ? (
-                          <Badge variant="chip" style={{ color: "var(--good-text)", background: "rgba(34, 197, 94, 0.12)" }}>
-                            ✓ Documented
-                          </Badge>
-                        ) : (
-                          <Badge variant="chip" style={{ color: "var(--warning-text)", background: "rgba(245, 158, 11, 0.12)" }}>
-                            Pending
-                          </Badge>
-                        )}
-                      </TableCell>
-                      <TableCell style={{ textAlign: "right" }}>
-                        <div style={{ display: "inline-flex", gap: 6, alignItems: "center", justifyContent: "flex-end" }}>
-                          <Button asChild variant="secondary" size="sm">
-                            <Link href={`/incidents/${incident.id}`}>Details</Link>
-                          </Button>
-                          <Button
-                            variant={incident.hasReport ? "secondary" : "ghost"}
-                            size="sm"
-                            onClick={(e) => void openReportModal(incident, false, e)}
-                            title="Maintain post-incident report & RCA"
-                          >
-                            <IconFileText className="icon-svg" style={{ height: 12, width: 12 }} />
-                            {incident.hasReport ? "Edit" : "Report"}
-                          </Button>
-                          {incident.status !== "resolved" && (
-                            <>
-                              <Button
-                                variant="secondary"
-                                size="sm"
-                                onClick={(e) => updateIncident(incident.id, "acknowledge", e)}
-                                disabled={incident.status !== "open"}
-                              >
-                                Ack
-                              </Button>
-                              <Button
-                                variant="primary"
-                                size="sm"
-                                onClick={(e) => void openReportModal(incident, true, e)}
-                              >
-                                Resolve
-                              </Button>
-                              <SnoozeRowAction
-                                checkId={incident.checkId}
-                                failing
-                                row={incident}
-                                onChanged={() => void fetchData().catch(() => undefined)}
-                              />
-                            </>
-                          )}
-                          <Button variant="danger" size="sm" onClick={(e) => requestDelete(incident, e)}>
-                            Delete
-                          </Button>
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
-          ) : (
-            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-              {pageItems.map((incident) => (
-                <div
-                  key={incident.id}
-                  className="inc-card"
-                  style={{
-                    background: "var(--surface-1)",
-                    border: "1px solid var(--border)",
-                    borderRadius: "var(--radius)",
-                    padding: "10px 14px",
-                  }}
-                >
-                  <IconAlertTriangle
-                    className="icon-svg"
-                    style={{
-                      color: incident.severity === "critical" ? "var(--critical)" : "var(--warning)",
-                      marginTop: 2,
-                      flexShrink: 0,
-                    }}
-                  />
-                  <div className="inc-card-main">
-                    <div style={{ fontSize: 13.5, fontWeight: 700 }}>
-                      <Link href={`/incidents/${incident.id}`} className="link-accent">
-                        {incident.checkName}
-                      </Link>
-                      {incident.serverName && (
-                        <span style={{ color: "var(--text-faint)", fontWeight: 400 }}>
-                          {" "}
-                          &middot; {incident.serverName}
-                        </span>
-                      )}
-                    </div>
-                    <div style={{ color: "var(--text-secondary)", fontSize: 12, marginTop: 4 }}>
-                      {incident.summary}
-                    </div>
-                    <div className="mono" style={{ color: "var(--text-faint)", fontSize: 11, marginTop: 6 }}>
-                      Opened {new Date(incident.openedAt).toLocaleString()}
-                    </div>
-                    {incident.status !== "resolved" && <DownFor since={incident.openedAt} className="f03-downfor--block" />}
-                  </div>
-                  <div className="inc-card-actions">
-                    <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-                      <StatusBadge status={incident.severity === "critical" ? "critical" : "warning"} label={incident.severity} />
-                      <Badge
-                        variant="chip"
-                        style={{
-                          textTransform: "capitalize",
-                          color:
-                            incident.status === "open"
-                              ? "var(--critical-text)"
-                              : incident.status === "acknowledged"
-                                ? "var(--warning-text)"
-                                : "var(--good-text)",
-                          background:
-                            incident.status === "open"
-                              ? "rgba(239, 68, 68, 0.12)"
-                              : incident.status === "acknowledged"
-                                ? "rgba(245, 158, 11, 0.12)"
-                                : "rgba(34, 197, 94, 0.12)",
-                        }}
-                      >
-                        {incident.status}
-                      </Badge>
-                    </div>
-                    <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
-                      <Button asChild variant="secondary" size="sm">
-                        <Link href={`/incidents/${incident.id}`}>Details</Link>
-                      </Button>
-                      <Button
-                        variant={incident.hasReport ? "secondary" : "ghost"}
-                        size="sm"
-                        onClick={(e) => void openReportModal(incident, false, e)}
-                        title="Maintain incident report / RCA"
-                        style={{ display: "inline-flex", alignItems: "center", gap: 4 }}
-                      >
-                        <IconFileText className="icon-svg" style={{ height: 12, width: 12 }} />
-                        {incident.hasReport ? "Edit Report" : "Maintain Report"}
-                      </Button>
-                      {incident.status !== "resolved" && (
-                        <>
-                          <Button
-                            variant="secondary"
-                            size="sm"
-                            onClick={(e) => updateIncident(incident.id, "acknowledge", e)}
-                            disabled={incident.status !== "open"}
-                          >
-                            Acknowledge
-                          </Button>
-                          <Button
-                            variant="primary"
-                            size="sm"
-                            onClick={(e) => void openReportModal(incident, true, e)}
-                          >
-                            Resolve
-                          </Button>
-                          <SnoozeRowAction
-                            checkId={incident.checkId}
-                            failing
-                            row={incident}
-                            onChanged={() => void fetchData().catch(() => undefined)}
-                          />
-                        </>
-                      )}
-                      {incident.status === "resolved" && incident.autoResolved && (
-                        <Badge variant="chip" title="Closed automatically when the check recovered" style={{ color: "var(--good-text)" }}>
-                          Auto resolved
-                        </Badge>
-                      )}
-                      {incident.hasReport ? (
-                        <Badge variant="chip" style={{ color: "var(--good-text)", background: "rgba(34, 197, 94, 0.12)" }}>
-                          ✓ Report saved
-                        </Badge>
-                      ) : (
-                        <Badge variant="chip" style={{ color: "var(--warning-text)", background: "rgba(245, 158, 11, 0.12)" }}>
-                          Report needed
-                        </Badge>
-                      )}
-                      <Button variant="danger" size="sm" onClick={(e) => requestDelete(incident, e)}>
-                        Delete
-                      </Button>
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-          <Pagination page={page} setPage={setPage} pageSize={pageSize} setPageSize={setPageSize} pageCount={pageCount} totalItems={totalItems} />
-        </div>
+        <IncidentList
+          incidents={visible}
+          now={now}
+          emptyHealthy={tab === "All" || tab === "Active"}
+          onChanged={() => void fetchData().catch(() => undefined)}
+          onResolve={(i) => void openReportModal(i, true)}
+          onReport={(i) => void openReportModal(i, false)}
+          onDelete={(i) => requestDelete(i)}
+        />
       )}
 
       {/* Structured Incident Report Modal (for maintaining while active OR resolving) */}

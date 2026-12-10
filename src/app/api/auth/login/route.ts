@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { burnPasswordCheck, isLoginRateLimited, recordLoginAttempt, sessionCookie, sessionCookieOptions, startSession, verifyPassword } from "@/lib/auth";
 import { clientIp } from "@/lib/rate-limit";
 import { logAudit } from "@/lib/audit";
+import { mustUseSso } from "@/lib/sso-policy";
 import { createPending, hasMfa, MFA_PENDING_COOKIE } from "@/lib/mfa";
 
 export const runtime = "nodejs";
@@ -30,6 +31,12 @@ export async function POST(request: NextRequest) {
   if (!valid) {
     await logAudit({ actorId: null, action: "auth.login_failed", targetType: "admin", detail: { email: /^[^\s@<>]+@[^\s@<>]+$/.test(email) ? email.slice(0, 120) : "[not an email]", knownUser: Boolean(admin) } }).catch(() => undefined);
     return NextResponse.json({ error: "Invalid email or password." }, { status: 401 });
+  }
+
+  // "Enforce SSO": a correct password is still refused for accounts that must sign in through the identity provider.
+  if (await mustUseSso(admin.id, admin.role)) {
+    await logAudit({ actorId: admin.id, action: "auth.password_login_refused_sso", targetType: "admin", targetId: admin.id }).catch(() => undefined);
+    return NextResponse.json({ error: "Your organization requires single sign-on. Use the SSO button.", code: "SSO_REQUIRED" }, { status: 403 });
   }
 
   // Second factor: enrolled admins never get a session from the password alone.

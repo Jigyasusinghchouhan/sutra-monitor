@@ -1,0 +1,24 @@
+# Remote probe location. In the dashboard open Configuration > Probe locations, add a location and copy its
+# single-use enrollment token (valid 15 minutes), then on the remote host:
+#
+#   MONITOR_URL=https://monitor.example.com MONITOR_PROBE_TOKEN=<token> docker compose up -d
+#   docker logs -f monitor-probe        # expect "probe_enrolled" then "probe_started"
+#
+# The token is only needed for the first start; the credential is kept in the volume. The probe only makes
+# outbound HTTPS calls to the dashboard plus the probes of the checks assigned to it. No inbound ports, no host access.
+services:
+  monitor-probe:
+    image: ${MONITOR_PROBE_IMAGE:-monitor-probe:latest}
+    build:
+      context: ../..
+      dockerfile: apps/probe/Dockerfile
+    container_name: monitor-probe
+    restart: unless-stopped
+    environment:
+      MONITOR_URL: ${MONITOR_URL:?Set MONITOR_URL to the monitoring dashboard's URL}
+      MONITOR_PROBE_TOKEN: ${MONITOR_PROBE_TOKEN:-}
+    volumes:
+      - monitor-probe-data:/var/lib/monitor-probe
+
+volumes:
+  monitor-probe-data:
