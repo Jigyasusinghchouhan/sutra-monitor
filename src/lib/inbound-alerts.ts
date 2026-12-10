@@ -35,10 +35,13 @@ export function mapSeverity(raw: unknown): Severity | undefined {
 }
 
 function stringLabels(v: unknown): Record<string, string> {
-  const out: Record<string, string> = Object.create(null);
-  if (!isObj(v)) return out;
-  for (const [k, val] of Object.entries(v)) if (k !== "__proto__" && typeof val === "string" || typeof val === "number" || typeof val === "boolean") out[k] = String(val).slice(0, 200);
-  return out;
+  if (!isObj(v)) return {};
+  // fromEntries defines own properties (a "__proto__" key stays plain data), so no key can reach the prototype.
+  return Object.fromEntries(
+    Object.entries(v)
+      .filter(([k, val]) => k !== "__proto__" && (typeof val === "string" || typeof val === "number" || typeof val === "boolean"))
+      .map(([k, val]) => [k, String(val).slice(0, 200)]),
+  );
 }
 
 /** Deterministic key from a label set (sorted), for sources that send no fingerprint. */
