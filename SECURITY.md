@@ -13,3 +13,5 @@ The threat model, controls, secrets handling and MFA design are documented in [d
 
 ## Hardening checklist for operators
 Run behind TLS, set `MONITOR_ENCRYPTION_KEY`, enable admin MFA enforcement, restrict who can create accounts (`MONITOR_ALLOWED_EMAIL_DOMAIN`), set `MONITOR_DEADMAN_URL`, and keep dependencies updated.
+
+If you cannot use GitHub's private reporting, email the maintainer, Jigyasu Singh Chouhan, at jigyashu2001@gmail.com.

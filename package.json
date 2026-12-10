@@ -48,5 +48,10 @@
     "vitest": "^3.2.7"
   },
   "license": "Apache-2.0",
+  "author": {
+    "name": "Jigyasu Singh Chouhan",
+    "email": "jigyashu2001@gmail.com",
+    "url": "https://github.com/Jigyasusinghchouhan"
+  },
   "description": "Open-source infrastructure, service and website monitoring with agents for Linux, Windows, macOS and Docker."
 }
